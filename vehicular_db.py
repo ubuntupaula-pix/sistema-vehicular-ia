@@ -281,6 +281,29 @@ def inicializar_db():
                     f"ALTER TABLE vehiculos ADD COLUMN {columna} {tipo}"
                 )
 
+        # Si la base anterior ya tenía las filas de ejemplo, completa los
+        # campos nuevos para que los datos de demostración sigan visibles.
+        columnas_actualizar = [
+            campo for campo in COLUMNAS if campo in REGISTROS_DEMO[0]
+        ]
+        asignaciones = ", ".join(
+            campo + " = :" + campo for campo in columnas_actualizar
+        )
+        sql_actualizar = (
+            "UPDATE vehiculos SET " + asignaciones + " WHERE patente = :patente"
+        )
+        for demo in REGISTROS_DEMO:
+            fila = conn.execute(
+                "SELECT fuente, dueno_actual FROM vehiculos WHERE patente = ?",
+                (demo["patente"],),
+            ).fetchone()
+            if (
+                fila is not None
+                and fila["fuente"] == "SINTÉTICO"
+                and not fila["dueno_actual"]
+            ):
+                conn.execute(sql_actualizar, demo)
+
         total = conn.execute("SELECT COUNT(*) FROM vehiculos").fetchone()[0]
         if total == 0:
             columnas_demo = [c for c in COLUMNAS if c in REGISTROS_DEMO[0]]
