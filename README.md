@@ -22,7 +22,7 @@ streamlit run app_vehiculos.py
 ## Despliegue
 
 - Reproducción pública: https://github.com/ubuntupaula-pix/sistema-vehicular-ia
-- Streamlit Cloud: aplicación principal (URL se añade tras el despliegue).
+- Streamlit Cloud (app principal): https://appvehiculospy-3h99reicopkhczv63qumpp.streamlit.app/
 - Vercel: entrada pública que redirige a Streamlit Cloud, porque Vercel no soporta el
   servidor WebSocket persistente que necesita Streamlit.
 

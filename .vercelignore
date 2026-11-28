@@ -1,0 +1,6 @@
+.env/
+.git/
+models/
+data/
+__pycache__/
+*.pt
