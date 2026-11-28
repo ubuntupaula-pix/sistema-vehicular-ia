@@ -1,4 +1,4 @@
-﻿patente,estado_tag,denunciado_robo,fuente,observacion
-ABCD12,IMPAGO,NO,DEMO,Registro ficticio de prueba
-AB1234,PAGADO,SI,DEMO,Registro ficticio de prueba
-CD5678,PAGADO,NO,DEMO,Registro ficticio de prueba
+﻿patente,pais,estado,marca,modelo,anio,fuente,observacion
+AB1234,CL,ROBADO,Toyota,Yaris,2020,EJEMPLO,Registro ficticio de ejemplo
+AB12CD,CL,NUEVO_SIN_REGISTRO,BYD,Dolphin,2026,EJEMPLO,Auto nuevo sin registro de ejemplo
+ABC1D23,BR,REGISTRADO_EXTRANJERO,Fiat,Mobi,2023,EJEMPLO,Registro extranjero de ejemplo

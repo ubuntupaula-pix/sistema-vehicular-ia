@@ -1,8 +1,8 @@
 # Sistema inteligente de control vehicular
 
 Prototipo de visión por computador con Streamlit: detección de vehículos con YOLO11,
-reconocimiento de patentes con EasyOCR y consulta de una base de datos demostrativa de
-TAG impago y vehículos robados.
+reconocimiento de patentes con EasyOCR y clasificación contra una base de datos local
+SQLite que puedes editar y ampliar con información autorizada.
 
 ## Cámara del móvil
 
@@ -23,11 +23,49 @@ Streamlit Cloud (HTTPS). Si el navegador solicita permiso, acepta el acceso a la
 - El alfabeto latino es el predeterminado y cubre Chile, América, Europa y Oceanía.
   En el sidebar se pueden elegir alfabetos cirílico, chino/japonés/coreano y árabe;
   los modelos adicionales se descargan la primera vez que se seleccionan.
-- La base de datos de TAG/robo es solo de demostración y contiene patentes chilenas:
-  una patente extranjera se lee, pero se muestra como "sin registro".
+- La patente leída se clasifica contra la base local SQLite y se muestra con enlaces
+  de verificación oficial (Chile: Autoseguro y Registro Civil).
 
 El OCR no es infalible: verifica siempre la lectura y toda coincidencia con fuentes
 oficiales.
+
+## Base de datos local y clasificación
+
+**No existe una API pública gratuita y sin clave con las patentes de todos los
+vehículos de Chile ni del mundo.** Ese registro sería un conjunto masivo de datos
+personales y no está disponible de forma abierta. Por eso la app no promete cobertura
+global: usa una base **local** en `data/vehiculos.db` (SQLite), sin servicios de pago
+ni claves.
+
+- Tabla `vehiculos`: `patente`, `pais`, `estado`, `marca`, `modelo`, `anio`, `fuente`,
+  `observacion`, `actualizado`. La patente es única y se normaliza (mayúsculas, sin
+  guiones ni espacios).
+- Tabla `importaciones`: historial de cargas.
+- Estados de clasificación: `REGISTRADO`, `ROBADO`, `TAG_IMPAGO`,
+  `NUEVO_SIN_REGISTRO`, `REGISTRADO_EXTRANJERO` y `DESCONOCIDO`.
+- Si una patente **no** está en la base, el mensaje es explícito: *"Sin coincidencia
+  en la base local. NO significa que el vehículo esté sin registrar"*.
+- La app se siembra con registros **sintéticos** (incluye autos nuevos sin registro)
+  marcados con fuente `SINTÉTICO`. No son datos reales.
+- En la sección **Base de datos local** puedes:
+  - editar, agregar y borrar filas con `st.data_editor` y guardar en SQLite;
+  - importar CSV/JSON con columnas `patente,pais,estado,marca,modelo,anio,fuente,observacion`;
+    las patentes repetidas se actualizan;
+  - descargar la base en CSV y consultar el historial de importaciones.
+- `data/vehiculos.csv` es un archivo de ejemplo para probar la importación.
+
+### Persistencia y verificaciones oficiales
+
+El archivo SQLite se crea en el equipo donde corre la app. En local los cambios
+persisten; en Streamlit Cloud el sistema de archivos es efímero y el archivo se
+reinicia al redesplegar, así que descarga el CSV si quieres conservar tus datos.
+
+La clasificación es orientativa. Para confirmar cualquier resultado, consulta:
+
+- Robos/encargos en Chile: https://www.autoseguro.gob.cl/consultas/vehiculos-robados/
+- Registro de vehículos en Chile: http://www.registrocivil.cl/principal/canal-tramites/vehiculos-multas-y-conductores
+- Otros países: autoridad de tránsito/registro local (Interpol solo mantiene una base
+  policial no pública: https://www.interpol.int/How-we-work/Databases/Stolen-and-recovered-motor-vehicles)
 
 ## Ejecutar en local
 
@@ -47,5 +85,7 @@ streamlit run app_vehiculos.py
 
 ## Datos
 
-`data/vehiculos.csv` contiene registros ficticios con fines de demostración. No son
-registros oficiales y cualquier coincidencia debe verificarse manualmente.
+`data/vehiculos.db` se genera automáticamente con registros sintéticos. No contiene
+datos oficiales y cualquier coincidencia debe verificarse manualmente. El archivo se
+ignora en Git para no versionar información personal; `data/vehiculos.csv` sirve solo
+como ejemplo de importación.

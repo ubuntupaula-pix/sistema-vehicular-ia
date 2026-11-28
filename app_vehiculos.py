@@ -1,5 +1,6 @@
 
 import itertools
+import json
 import re
 from pathlib import Path
 
@@ -9,6 +10,17 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from ultralytics import YOLO
+
+from vehicular_db import (
+    ESTADOS,
+    RUTA_DB,
+    consultar_vehiculo,
+    guardar_ediciones,
+    importar_registros,
+    listar_importaciones,
+    listar_registros,
+    normalizar_patente,
+)
 
 # =====================================================
 # 1. CONFIGURACIÓN
@@ -25,7 +37,6 @@ MODELS_DIR = BASE_DIR / "models"
 
 MODELO_VEHICULOS = MODELS_DIR / "yolo11n.pt"
 MODELO_PATENTES = MODELS_DIR / "license_plate_detector.pt"
-ARCHIVO_DATOS = BASE_DIR / "data" / "vehiculos.csv"
 
 CLASES_VEHICULO = {"car", "motorcycle", "bus", "truck", "train"}
 
@@ -129,13 +140,6 @@ def cargar_lector(idiomas: tuple[str, ...]):
 # =====================================================
 
 
-def normalizar_patente(patente):
-    """Clave de comparación para la base de datos de demostración."""
-    if pd.isna(patente):
-        return ""
-    return re.sub(r"[^A-Z0-9]", "", str(patente).upper())
-
-
 def limpiar_texto(texto):
     """Conserva letras y números de cualquier alfabeto."""
     return "".join(ch for ch in str(texto).upper() if ch.isalnum())
@@ -229,63 +233,7 @@ def mejor_lectura(texto_ocr):
 
 
 # =====================================================
-# 4. BASE DE DATOS DE DEMOSTRACIÓN
-# =====================================================
-
-
-def inicializar_datos():
-    ARCHIVO_DATOS.parent.mkdir(parents=True, exist_ok=True)
-
-    if not ARCHIVO_DATOS.exists():
-        datos = pd.DataFrame([
-            {
-                "patente": "ABCD12",
-                "estado_tag": "IMPAGO",
-                "denunciado_robo": "NO",
-                "fuente": "DEMO",
-                "observacion": "Registro ficticio de prueba"
-            },
-            {
-                "patente": "AB1234",
-                "estado_tag": "PAGADO",
-                "denunciado_robo": "SI",
-                "fuente": "DEMO",
-                "observacion": "Registro ficticio de prueba"
-            },
-            {
-                "patente": "CD5678",
-                "estado_tag": "PAGADO",
-                "denunciado_robo": "NO",
-                "fuente": "DEMO",
-                "observacion": "Registro ficticio de prueba"
-            }
-        ])
-
-        datos.to_csv(
-            ARCHIVO_DATOS,
-            index=False,
-            encoding="utf-8-sig"
-        )
-
-
-def cargar_base_datos():
-    inicializar_datos()
-
-    datos = pd.read_csv(ARCHIVO_DATOS, dtype=str).fillna("")
-
-    columnas = [
-        "patente", "estado_tag", "denunciado_robo", "fuente", "observacion"
-    ]
-    for columna in columnas:
-        if columna not in datos.columns:
-            datos[columna] = ""
-
-    datos["patente"] = datos["patente"].apply(normalizar_patente)
-    return datos
-
-
-# =====================================================
-# 5. DETECCIÓN DE VEHÍCULOS Y CAJAS DE PATENTE
+# 4. DETECCIÓN DE VEHÍCULOS Y CAJAS DE PATENTE
 # =====================================================
 
 
@@ -381,7 +329,7 @@ def recortes_del_vehiculo(caja):
 
 
 # =====================================================
-# 6. OCR MULTILINGÜE
+# 5. OCR MULTILINGÜE
 # =====================================================
 
 
@@ -520,53 +468,96 @@ def dibujar_anotaciones(frame, vehiculos, patentes):
 
 
 # =====================================================
-# 7. VERIFICACIÓN Y ALERTAS
+# 6. VERIFICACIÓN Y CLASIFICACIÓN
 # =====================================================
 
 
-def verificar_vehiculo(patente, base_datos):
-    patente = normalizar_patente(patente)
-    registros = base_datos[base_datos["patente"] == patente]
-
-    if registros.empty:
-        return {
-            "encontrado": False,
-            "estado_tag": "DESCONOCIDO",
-            "denunciado_robo": "DESCONOCIDO",
-            "fuente": "",
-            "observacion": "Sin coincidencia en la base consultada"
-        }
-
-    registro = registros.iloc[0]
-    return {
-        "encontrado": True,
-        "estado_tag": registro["estado_tag"].upper(),
-        "denunciado_robo": registro["denunciado_robo"].upper(),
-        "fuente": registro["fuente"],
-        "observacion": registro["observacion"]
-    }
+def verificar_vehiculo(patente):
+    """Consulta la base local SQLite."""
+    return consultar_vehiculo(patente)
 
 
 def clasificar_alerta(registro):
-    alertas = []
+    """Clasifica solo contra la base local, nunca afirma un estado oficial."""
+    estado = registro["estado"]
 
-    if registro["denunciado_robo"] == "SI":
-        alertas.append("🚨 VEHÍCULO REPORTADO COMO ROBADO")
+    if estado == "ROBADO":
+        return ["🚨 VEHÍCULO REPORTADO COMO ROBADO EN LA BASE LOCAL"]
 
-    if registro["estado_tag"] == "IMPAGO":
-        alertas.append("⚠️ POSIBLE TAG IMPAGO")
+    if estado == "TAG_IMPAGO":
+        return ["⚠️ TAG IMPAGO SEGÚN LA BASE LOCAL"]
 
-    if not registro["encontrado"]:
-        alertas.append("ℹ️ VEHÍCULO SIN REGISTRO")
+    if estado == "NUEVO_SIN_REGISTRO":
+        return [
+            "🆕 AUTO NUEVO SIN REGISTRO EN LA BASE LOCAL "
+            "(verificar inscripción en el Registro Civil)"
+        ]
 
-    if not alertas:
-        alertas.append("✅ SIN ALERTAS EN LA BASE CONSULTADA")
+    if estado == "REGISTRADO_EXTRANJERO":
+        return [
+            "🌎 REGISTRO EXTRANJERO EN LA BASE LOCAL "
+            "(verificar con la autoridad del país)"
+        ]
 
-    return alertas
+    if estado == "REGISTRADO":
+        return ["✅ REGISTRADO EN LA BASE LOCAL (sin alertas cargadas)"]
+
+    return [
+        "ℹ️ Sin coincidencia en la base local. NO significa que el vehículo "
+        "esté sin registrar; verifica con fuentes oficiales."
+    ]
+
+
+def enlaces_oficiales(registro):
+    """Enlaces de verificación manual, sin clave ni API."""
+    pais = str(registro.get("pais") or "").upper()
+
+    if pais in {"CL", "CHL", "CHILE"}:
+        st.link_button(
+            "Consultar encargo por robo (Autoseguro CL)",
+            "https://www.autoseguro.gob.cl/consultas/vehiculos-robados/",
+        )
+        st.link_button(
+            "Trámites de vehículos (Registro Civil CL)",
+            "http://www.registrocivil.cl/principal/canal-tramites/"
+            "vehiculos-multas-y-conductores",
+        )
+    else:
+        st.link_button(
+            "Verificar con autoridad oficial de tránsito",
+            "https://www.interpol.int/How-we-work/Databases/"
+            "Stolen-and-recovered-motor-vehicles",
+        )
+
+
+def mostrar_registro(registro):
+    """Muestra la clasificación local y las opciones de verificación."""
+    for alerta in clasificar_alerta(registro):
+        st.warning(alerta)
+
+    st.write(f"**Estado en la base local:** `{registro['estado']}`")
+
+    if registro["pais"]:
+        st.write(f"**País:** {registro['pais']}")
+
+    descripcion = " ".join(
+        str(registro[campo])
+        for campo in ("marca", "modelo", "anio")
+        if registro.get(campo)
+    ).strip()
+    if descripcion:
+        st.write(f"**Vehículo:** {descripcion}")
+
+    st.caption(
+        f"Fuente: {registro['fuente'] or 'Sin registro'} · "
+        f"Actualizado: {registro['actualizado'] or '—'}"
+    )
+    st.caption(registro["observacion"])
+    enlaces_oficiales(registro)
 
 
 # =====================================================
-# 8. INTERFAZ PRINCIPAL
+# 7. INTERFAZ PRINCIPAL
 # =====================================================
 
 st.sidebar.header("Configuración")
@@ -603,12 +594,12 @@ busqueda_intensiva = st.sidebar.toggle(
 )
 
 st.sidebar.info(
-    "La base de datos de TAG y robo es demostrativa y solo contiene "
-    "patentes chilenas. Las patentes extranjeras se leen, pero no tienen "
-    "registro oficial en esta base."
+    "La clasificación se hace contra una base SQLite local con datos "
+    "sintéticos y los registros que importes. No es un registro oficial: "
+    "verifica siempre con las fuentes gubernamentales."
 )
 
-base_datos = cargar_base_datos()
+base_datos = listar_registros()
 
 imagen = None
 
@@ -620,7 +611,7 @@ else:
     )
 
 # =====================================================
-# 9. PROCESAMIENTO
+# 8. PROCESAMIENTO
 # =====================================================
 
 resultado_slot = st.container()
@@ -712,18 +703,7 @@ if imagen is not None:
                                 f"{item['prefijo']}"
                             )
 
-                        registro = verificar_vehiculo(
-                            item["patente"], base_datos
-                        )
-                        alertas = clasificar_alerta(registro)
-
-                        for alerta in alertas:
-                            st.warning(alerta)
-
-                        st.caption(
-                            f"Fuente: {registro['fuente'] or 'Sin registro'}"
-                        )
-                        st.caption(registro["observacion"])
+                        mostrar_registro(verificar_vehiculo(item["patente"]))
 
             sin_vehiculo = [
                 item for item in patentes if item["vehiculo"] is None
@@ -738,6 +718,7 @@ if imagen is not None:
                     st.write(
                         f"Confianza OCR: {item['confianza_ocr']:.2%}"
                     )
+                    mostrar_registro(verificar_vehiculo(item["patente"]))
 
             st.divider()
             st.caption(
@@ -751,12 +732,148 @@ if imagen is not None:
         st.exception(error)
 
 # =====================================================
-# 10. ADMINISTRACIÓN DE REGISTROS DEMO
+# 9. CONSULTA MANUAL Y BASE DE DATOS LOCAL
 # =====================================================
 
-with st.expander("Administrar registros de demostración"):
-    st.dataframe(base_datos, width="stretch", hide_index=True)
-    st.warning(
-        "Estos datos son ficticios y sirven exclusivamente para probar "
-        "el funcionamiento de la aplicación."
+st.divider()
+
+with st.expander("Consultar una patente sin usar la cámara"):
+    patente_manual = st.text_input("Patente a consultar", key="patente_manual")
+    if patente_manual.strip():
+        mostrar_registro(verificar_vehiculo(patente_manual))
+
+st.header("🗄️ Base de datos local")
+
+st.info(
+    "**No existe una API pública gratuita y sin clave con las patentes de "
+    "todos los vehículos de Chile ni del mundo**: sería un registro personal "
+    "masivo. Esta base es local, usa datos sintéticos y permite cargar solo "
+    "información que tú tengas autorizada. La clasificación es orientativa y "
+    "siempre debe confirmarse en las fuentes oficiales."
+)
+st.caption(
+    f"Archivo local: `{RUTA_DB}` · Los cambios se conservan mientras la "
+    "instancia de la app siga viva; Streamlit Cloud reinicia el archivo al "
+    "redesplegar. Usa la descarga CSV para conservar tu información."
+)
+
+conteos = base_datos["estado"].value_counts()
+columnas_metricas = st.columns(3)
+for indice, estado in enumerate(ESTADOS):
+    with columnas_metricas[indice % 3]:
+        st.metric(
+            estado.replace("_", " ").title(),
+            int(conteos.get(estado, 0)),
+        )
+
+st.subheader("Registros y edición")
+
+configuracion_columnas = {
+    "id": None,
+    "actualizado": None,
+    "patente": st.column_config.TextColumn("Patente", required=True),
+    "pais": st.column_config.TextColumn("País", help="Ej.: CL, BR, US"),
+    "estado": st.column_config.SelectboxColumn(
+        "Estado", options=list(ESTADOS)
+    ),
+    "marca": st.column_config.TextColumn("Marca"),
+    "modelo": st.column_config.TextColumn("Modelo"),
+    "anio": st.column_config.TextColumn("Año"),
+    "fuente": st.column_config.TextColumn("Fuente"),
+    "observacion": st.column_config.TextColumn("Observación", width="large"),
+}
+
+editados = st.data_editor(
+    base_datos,
+    column_config=configuracion_columnas,
+    num_rows="dynamic",
+    hide_index=True,
+    width="stretch",
+    key="editor_base_local",
+)
+
+col_guardar, col_descargar = st.columns(2)
+with col_guardar:
+    if st.button("Guardar cambios", type="primary", key="guardar_base"):
+        total = guardar_ediciones(editados)
+        st.success(f"Base local actualizada con {total} registros.")
+        st.rerun()
+
+with col_descargar:
+    st.download_button(
+        "Descargar base local (CSV)",
+        data=base_datos.to_csv(index=False).encode("utf-8-sig"),
+        file_name="vehiculos_local.csv",
+        mime="text/csv",
+        width="stretch",
     )
+
+st.subheader("Importar datos autorizados")
+
+archivo_importado = st.file_uploader(
+    "Seleccionar CSV o JSON",
+    type=["csv", "json"],
+    key="archivo_importado",
+    help=(
+        "Columnas admitidas: patente, pais, estado, marca, modelo, anio, "
+        "fuente y observacion. Patentes duplicadas se actualizan."
+    ),
+)
+
+if archivo_importado is not None:
+    try:
+        es_json = archivo_importado.name.lower().endswith(".json")
+
+        if es_json:
+            contenido = json.loads(
+                archivo_importado.getvalue().decode("utf-8-sig")
+            )
+            if isinstance(contenido, dict):
+                contenido = contenido.get(
+                    "vehiculos", contenido.get("registros", [])
+                )
+            nuevos = contenido if isinstance(contenido, list) else []
+        else:
+            nuevos = (
+                pd.read_csv(archivo_importado, dtype=str)
+                .fillna("")
+                .to_dict("records")
+            )
+
+        if not nuevos:
+            st.warning("El archivo no contiene registros para importar.")
+        else:
+            st.caption(f"Vista previa: {len(nuevos)} registros")
+            st.dataframe(
+                pd.DataFrame(nuevos).head(20),
+                width="stretch",
+                hide_index=True,
+            )
+
+            if st.button("Importar registros", key="confirmar_importacion"):
+                resumen = importar_registros(
+                    nuevos,
+                    nombre=archivo_importado.name,
+                    tipo="JSON" if es_json else "CSV",
+                )
+                st.success(
+                    f"Importados {resumen['total']} registros "
+                    f"({resumen['insertados']} nuevos, "
+                    f"{resumen['actualizados']} actualizados)."
+                )
+                st.rerun()
+    except Exception as error:
+        st.error(f"No se pudo leer el archivo: {error}")
+
+with st.expander("Historial de cargas"):
+    st.dataframe(
+        listar_importaciones(),
+        width="stretch",
+        hide_index=True,
+    )
+
+st.warning(
+    "Ningún registro de esta base es una fuente oficial. Para Chile consulta "
+    "encargos por robo en Autoseguro y la situación registral en el Registro "
+    "Civil. Para otros países, consulta la autoridad de tránsito local."
+)

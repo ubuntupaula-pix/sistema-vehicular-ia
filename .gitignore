@@ -6,3 +6,8 @@ __pycache__/
 /yolo11n.pt
 
 .vercel
+
+# Base SQLite local: se genera en tiempo de ejecución
+data/*.db
+data/*.db-wal
+data/*.db-shm
