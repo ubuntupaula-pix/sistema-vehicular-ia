@@ -1,0 +1,6 @@
+.env/
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
+# Duplicado del modelo en la raíz; se usa models/yolo11n.pt
+/yolo11n.pt
