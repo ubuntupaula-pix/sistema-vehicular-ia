@@ -370,11 +370,19 @@ _CAMPOS_UPSERT = [
     "observacion",
 ]
 
+_NOMBRES_UPSERT = ", ".join(_CAMPOS_UPSERT)
+_MARCADORES_UPSERT = ", ".join(":" + campo for campo in _CAMPOS_UPSERT)
+_ACTUALIZACIONES_UPSERT = ", ".join(
+    campo + " = excluded." + campo
+    for campo in _CAMPOS_UPSERT
+    if campo != "patente"
+)
+
 _SQL_UPSERT = f"""
-INSERT INTO vehiculos ({", ".join(_CAMPOS_UPSERT)})
-VALUES ({", ".join(f":{campo}" for campo in _CAMPOS_UPSERT)})
+INSERT INTO vehiculos ({_NOMBRES_UPSERT})
+VALUES ({_MARCADORES_UPSERT})
 ON CONFLICT(patente) DO UPDATE SET
-    {", ".join(f"{campo} = excluded.{campo}" for campo in _CAMPOS_UPSERT if campo != "patente")},
+    {_ACTUALIZACIONES_UPSERT},
     actualizado = CURRENT_TIMESTAMP
 """
 
