@@ -2,7 +2,9 @@
 
 Prototipo de visión por computador con Streamlit: detección de vehículos con YOLO11,
 reconocimiento de patentes con EasyOCR y clasificación contra una base de datos local
-SQLite que puedes editar y ampliar con información autorizada.
+SQLite que puedes editar y ampliar. La base incluye un snapshot de **datos abiertos
+oficiales reales** de patentes chilenas (permisos de circulación municipales),
+gratuitos y conservados dentro del repositorio.
 
 ## Cámara del móvil
 
@@ -42,17 +44,20 @@ global: usa una base **local** en `data/vehiculos.db` (SQLite), sin servicios de
 ni claves.
 
 - Tabla `vehiculos`: `patente`, `pais`, `estado`, `marca`, `modelo`, `anio`,
-  `dueno_actual`, `numero_duenos`, `color`, `combustible`, `vin`, `motor`, `chasis`,
-  `peso_bruto`, `limitaciones_dominio`, `partes`, `fuente`, `observacion`,
-  `actualizado`. La patente es única y se normaliza (mayúsculas, sin guiones ni
-  espacios). Las columnas nuevas se agregan automáticamente a bases anteriores.
+  `anio_permiso`, `tipo_vehiculo`, `vencimiento_permiso`, `dueno_actual`,
+  `numero_duenos`, `color`, `combustible`, `vin`, `motor`, `chasis`, `peso_bruto`,
+  `limitaciones_dominio`, `partes`, `fuente`, `observacion`, `actualizado`. La patente
+  es única y se normaliza (mayúsculas, sin guiones ni espacios). Las columnas nuevas
+  se agregan automáticamente a bases anteriores.
 - Tabla `importaciones`: historial de cargas.
-- Estados de clasificación: `REGISTRADO`, `ROBADO`, `TAG_IMPAGO`,
-  `NUEVO_SIN_REGISTRO`, `REGISTRADO_EXTRANJERO` y `DESCONOCIDO`.
+- Estados de clasificación: `PERMISO_PAGADO_OFICIAL`, `REGISTRADO`, `ROBADO`,
+  `TAG_IMPAGO`, `NUEVO_SIN_REGISTRO`, `REGISTRADO_EXTRANJERO` y `DESCONOCIDO`.
 - Si una patente **no** está en la base, el mensaje es explícito: *"Sin coincidencia
   en la base local. NO significa que el vehículo esté sin registrar"*.
-- La app se siembra con registros **sintéticos** (incluye autos nuevos sin registro)
-  marcados con fuente `SINTÉTICO`. No son datos reales.
+- La app se siembra con **datos oficiales abiertos reales** y, además, con algunos
+  registros **sintéticos** (incluye autos nuevos sin registro) marcados con fuente
+  `SINTÉTICO`. Estos últimos no son datos reales y sirven solo para probar alertas
+  que no aparecen en los datasets abiertos.
 - En la sección **Base de datos local** puedes:
   - editar, agregar y borrar filas con `st.data_editor` y guardar en SQLite;
   - importar CSV/JSON con las columnas anteriores (las patentes repetidas se
@@ -60,15 +65,45 @@ ni claves.
   - descargar la base en CSV y consultar el historial de importaciones.
 - `data/vehiculos.csv` es un archivo de ejemplo para probar la importación.
 
+### Datos oficiales abiertos reales (gratuitos y conservados en el repo)
+
+`data/vehiculos_oficiales.csv` contiene **15.095 patentes chilenas reales** obtenidas
+de datos abiertos oficiales publicados por municipalidades en
+[datos.gob.cl](https://datos.gob.cl/). El snapshot se guarda dentro del repositorio,
+así que sigue disponible aunque el portal cambie de dirección: es una copia local con
+licencia abierta, sin claves ni pagos.
+
+| Comuna | Dataset | Licencia | Campos reales incorporados |
+|---|---|---|---|
+| Angol | [Permisos de Circulación 2014](https://datos.gob.cl/dataset/580f58eb-b84a-4b55-94b2-127b926d0b84) | CC BY | patente, tipo de vehículo, marca, modelo, año del permiso |
+| Cochamó | [Permisos de Circulación 2025](https://datos.gob.cl/dataset/9334b99a-c57a-46a9-83b6-aec39250d1d9) | PDDL | patente, tipo de vehículo, año del permiso |
+| Purranque | [Permisos de Circulación a junio 2025](https://datos.gob.cl/dataset/a1190ee4-22cd-4ef9-a231-64c1806c918f) | CC0 | patente, año del permiso, vencimiento |
+
+Detalle de procedencia, transformación y límites: [`data/FUENTES_OFICIALES.md`](data/FUENTES_OFICIALES.md).
+Para regenerar el snapshot cuando haya nuevas publicaciones: `python generar_oficiales.py`
+(requiere internet; sobrescribe `data/vehiculos_oficiales.csv`).
+
+**Qué significa `PERMISO_PAGADO_OFICIAL`:** existe un pago de permiso de circulación
+registrado en esa comuna y año según el dato abierto oficial. **No** significa que el
+vehículo esté inscrito en el Registro Civil, ni revela su dueño, VIN o motor.
+
+**Límites:** cobertura parcial (tres comunas y períodos concretos). Una patente que no
+aparezca no está "sin registrar": solo significa que no está en este snapshot.
+El dueño real, los dueños anteriores y las limitaciones al dominio solo se obtienen
+mediante el Certificado de Anotaciones Vigentes del Registro Civil (de pago).
+
 ### Datos del vehículo
 
 Al consultar una patente se muestran, cuando existen en la base local: dueño actual,
-marca, modelo, año de fabricación, número de dueños, color, combustible, VIN, motor,
-chasis, peso bruto, limitaciones al dominio y partes/antecedentes.
+marca, modelo, año de fabricación, año del permiso, tipo de vehículo, vencimiento
+del permiso, número de dueños, color, combustible, VIN, motor, chasis, peso bruto,
+limitaciones al dominio y partes/antecedentes.
 
-Estos datos son **informativos** y solo aparecen si están cargados en la base (los
-ejemplos son ficticios). No hay una API abierta que entregue el dueño real de cualquier
-patente. En Chile, el dueño actual, los dueños anteriores y las limitaciones se
+Estos datos son **informativos** y solo aparecen si están cargados en la base. Las
+patentes oficiales reales entregan marca, modelo, tipo y año del permiso; los ejemplos
+sintéticos entregan el resto de campos para probar la interfaz. No hay una API abierta
+que entregue el dueño real de cualquier patente. En Chile, el dueño actual, los dueños
+anteriores y las limitaciones se
 obtienen en el **Certificado de Anotaciones Vigentes** del Registro Civil (de pago, sin
 Clave Única); la app abre el enlace para solicitarlo.
 
@@ -104,7 +139,9 @@ streamlit run app_vehiculos.py
 
 ## Datos
 
-`data/vehiculos.db` se genera automáticamente con registros sintéticos. No contiene
-datos oficiales y cualquier coincidencia debe verificarse manualmente. El archivo se
-ignora en Git para no versionar información personal; `data/vehiculos.csv` sirve solo
-como ejemplo de importación.
+`data/vehiculos.db` se genera automáticamente con el snapshot oficial real
+(`data/vehiculos_oficiales.csv`) más unos pocos registros sintéticos. El archivo `.db`
+se ignora en Git porque se recrea al iniciar; las copias estables y versionadas son
+`data/vehiculos_oficiales.csv` (datos abiertos oficiales) y `data/vehiculos.csv`
+(ejemplo de importación). Cualquier coincidencia debe verificarse manualmente en las
+fuentes gubernamentales.

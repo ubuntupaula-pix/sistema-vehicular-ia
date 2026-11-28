@@ -1,9 +1,11 @@
 """Base local SQLite del sistema vehicular.
 
-No contiene datos oficiales ni los sustituye. Se siembra con registros
-sintéticos y permite importar información que el usuario tenga autorizada
-desde CSV/JSON. Las consultas oficiales deben hacerse en las fuentes
-gubernamentales correspondientes (ver README).
+Incluye un snapshot de datos abiertos oficiales reales (patentes chilenas con
+permiso de circulación pagado, publicados por municipalidades en datos.gob.cl)
+y registros sintéticos para probar alertas no disponibles en esos datasets.
+También permite importar información que el usuario tenga autorizada desde
+CSV/JSON. La clasificación es orientativa: las consultas oficiales completas
+deben hacerse en el Registro Civil y Autoseguro (ver README).
 """
 
 import re
@@ -15,8 +17,10 @@ import pandas as pd
 
 BASE_DIR = Path(__file__).resolve().parent
 RUTA_DB = BASE_DIR / "data" / "vehiculos.db"
+RUTA_OFICIAL = BASE_DIR / "data" / "vehiculos_oficiales.csv"
 
 ESTADOS = (
+    "PERMISO_PAGADO_OFICIAL",
     "REGISTRADO",
     "ROBADO",
     "TAG_IMPAGO",
@@ -33,6 +37,9 @@ COLUMNAS = [
     "marca",
     "modelo",
     "anio",
+    "anio_permiso",
+    "tipo_vehiculo",
+    "vencimiento_permiso",
     "dueno_actual",
     "numero_duenos",
     "color",
@@ -49,6 +56,9 @@ COLUMNAS = [
 ]
 
 CAMPOS_DETALLE = {
+    "anio_permiso": "Año del permiso",
+    "tipo_vehiculo": "Tipo de vehículo",
+    "vencimiento_permiso": "Vencimiento del permiso",
     "dueno_actual": "Dueño actual",
     "numero_duenos": "Número de dueños",
     "color": "Color",
@@ -62,6 +72,9 @@ CAMPOS_DETALLE = {
 }
 
 COLUMNAS_NUEVAS = {
+    "anio_permiso": "TEXT NOT NULL DEFAULT ''",
+    "tipo_vehiculo": "TEXT NOT NULL DEFAULT ''",
+    "vencimiento_permiso": "TEXT NOT NULL DEFAULT ''",
     "dueno_actual": "TEXT NOT NULL DEFAULT ''",
     "numero_duenos": "TEXT NOT NULL DEFAULT ''",
     "color": "TEXT NOT NULL DEFAULT ''",
@@ -229,8 +242,19 @@ def normalizar_patente(patente):
     return re.sub(r"[^A-Z0-9]", "", str(patente).upper())
 
 
+def cargar_registros_oficiales():
+    """Lee el snapshot de datos abiertos oficiales incluido en el repo."""
+    if not RUTA_OFICIAL.exists():
+        return []
+    datos = pd.read_csv(RUTA_OFICIAL, dtype=str, encoding="utf-8-sig")
+    for columna in COLUMNAS:
+        if columna not in datos.columns:
+            datos[columna] = ""
+    return datos[COLUMNAS].to_dict("records")
+
+
 def inicializar_db():
-    """Crea las tablas y siembra datos sintéticos solo si está vacía."""
+    """Crea tablas, migra versiones anteriores y siembra datos oficiales."""
     with conexion() as conn:
         conn.execute(
             """
@@ -242,6 +266,9 @@ def inicializar_db():
                 marca TEXT NOT NULL DEFAULT '',
                 modelo TEXT NOT NULL DEFAULT '',
                 anio TEXT NOT NULL DEFAULT '',
+                anio_permiso TEXT NOT NULL DEFAULT '',
+                tipo_vehiculo TEXT NOT NULL DEFAULT '',
+                vencimiento_permiso TEXT NOT NULL DEFAULT '',
                 dueno_actual TEXT NOT NULL DEFAULT '',
                 numero_duenos TEXT NOT NULL DEFAULT '',
                 color TEXT NOT NULL DEFAULT '',
@@ -304,8 +331,11 @@ def inicializar_db():
             ):
                 conn.execute(sql_actualizar, demo)
 
-        total = conn.execute("SELECT COUNT(*) FROM vehiculos").fetchone()[0]
-        if total == 0:
+        # Ejemplos sintéticos: cubren alertas que no están en los datos abiertos.
+        total_inicial = conn.execute(
+            "SELECT COUNT(*) FROM vehiculos"
+        ).fetchone()[0]
+        if total_inicial == 0:
             columnas_demo = [c for c in COLUMNAS if c in REGISTROS_DEMO[0]]
             nombres = ", ".join(columnas_demo)
             marcadores = ", ".join(f":{c}" for c in columnas_demo)
@@ -319,6 +349,28 @@ def inicializar_db():
                 VALUES (?, ?, ?)
                 """,
                 ("Datos sintéticos iniciales", "SEMILLA", len(REGISTROS_DEMO)),
+            )
+
+        # Snapshot oficial real: se agrega también a bases creadas antes.
+        ya_cargado = conn.execute(
+            """
+            SELECT 1 FROM importaciones
+            WHERE nombre = ? LIMIT 1
+            """,
+            ("Datos oficiales abiertos (datos.gob.cl)",),
+        ).fetchone()
+        if not ya_cargado:
+            oficiales = cargar_registros_oficiales()
+            for item in oficiales:
+                valores = _preparar(item, "OFICIAL")
+                if valores["patente"]:
+                    conn.execute(_SQL_UPSERT, valores)
+            conn.execute(
+                """
+                INSERT INTO importaciones (nombre, tipo, registros)
+                VALUES (?, ?, ?)
+                """,
+                ("Datos oficiales abiertos (datos.gob.cl)", "OFICIAL", len(oficiales)),
             )
 
 

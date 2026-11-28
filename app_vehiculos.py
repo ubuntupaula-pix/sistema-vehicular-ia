@@ -105,8 +105,8 @@ st.markdown("""
 **Inteligencia Artificial aplicada a seguridad vial**
 
 Detección de vehículos, lectura de patentes chilenas e internacionales
-(foto o cámara del móvil) y clasificación orientativa contra una base
-local SQLite editable.
+(foto o cámara del móvil) y clasificación orientativa contra una base local
+SQLite editable con datos abiertos oficiales reales de Chile.
 """)
 
 # =====================================================
@@ -503,7 +503,7 @@ def verificar_vehiculo(patente):
 
 
 def clasificar_alerta(registro):
-    """Clasifica solo contra la base local, nunca afirma un estado oficial."""
+    """Clasifica contra la base local; distingue datos oficiales abiertos."""
     estado = registro["estado"]
 
     if estado == "ROBADO":
@@ -526,6 +526,12 @@ def clasificar_alerta(registro):
 
     if estado == "REGISTRADO":
         return ["✅ REGISTRADO EN LA BASE LOCAL (sin alertas cargadas)"]
+
+    if estado == "PERMISO_PAGADO_OFICIAL":
+        return [
+            "✅ PERMISO DE CIRCULACIÓN PAGADO SEGÚN DATO OFICIAL ABIERTO "
+            "(cobertura parcial: no acredita dueño ni registro nacional)"
+        ]
 
     return [
         "ℹ️ Sin coincidencia en la base local. NO significa que el vehículo "
@@ -570,8 +576,12 @@ def enlaces_oficiales(registro):
 
 def mostrar_registro(registro):
     """Muestra la clasificación, los datos del vehículo y las fuentes."""
+    es_oficial = registro["estado"] == "PERMISO_PAGADO_OFICIAL"
     for alerta in clasificar_alerta(registro):
-        st.warning(alerta)
+        if es_oficial:
+            st.info(alerta)
+        else:
+            st.warning(alerta)
 
     st.write(f"**Estado en la base local:** `{registro['estado']}`")
 
@@ -595,6 +605,12 @@ def mostrar_registro(registro):
         "la base local/importada. En Chile, el dato oficial se obtiene con el "
         "Certificado de Anotaciones Vigentes del Registro Civil (de pago)."
     )
+    if es_oficial:
+        st.caption(
+            "Los datos abiertos municipales no incluyen dueño, VIN ni "
+            "limitaciones al dominio; solo acreditan un pago de permiso en una "
+            "comuna y año determinados."
+        )
     st.caption(
         f"Fuente: {registro['fuente'] or 'Sin registro'} · "
         f"Actualizado: {registro['actualizado'] or '—'}"
@@ -641,8 +657,9 @@ busqueda_intensiva = st.sidebar.toggle(
 )
 
 st.sidebar.info(
-    "La clasificación se hace contra una base SQLite local con datos "
-    "sintéticos y los registros que importes. No es un registro oficial: "
+    "La clasificación usa una base SQLite local con datos abiertos oficiales "
+    "reales (permisos de circulación de municipalidades chilenas), ejemplos "
+    "sintéticos y registros que importes. No es el registro oficial nacional: "
     "verifica siempre con las fuentes gubernamentales."
 )
 
@@ -825,9 +842,15 @@ st.header("🗄️ Base de datos local")
 st.info(
     "**No existe una API pública gratuita y sin clave con las patentes de "
     "todos los vehículos de Chile ni del mundo**: sería un registro personal "
-    "masivo. Esta base es local, usa datos sintéticos y permite cargar solo "
-    "información que tú tengas autorizada. La clasificación es orientativa y "
-    "siempre debe confirmarse en las fuentes oficiales."
+    "masivo. Esta base incluye un snapshot de **datos abiertos oficiales "
+    "reales** de municipalidades chilenas (Angol, Cochamó y Purranque, vía "
+    "datos.gob.cl), además de ejemplos sintéticos y de la información que tú "
+    "importes. La cobertura es parcial y la clasificación es orientativa: "
+    "confirma siempre en el Registro Civil o Autoseguro."
+)
+st.caption(
+    "Fuentes oficiales incluidas: Angol (CC BY), Cochamó (PDDL) y Purranque "
+    "(CC0). Detalle y licencias en `data/FUENTES_OFICIALES.md`."
 )
 st.caption(
     f"Archivo local: `{RUTA_DB}` · Los cambios se conservan mientras la "
@@ -898,8 +921,9 @@ archivo_importado = st.file_uploader(
     key="archivo_importado",
     help=(
         "Columnas admitidas: patente, pais, estado, marca, modelo, anio, "
-        "dueno_actual, numero_duenos, color, combustible, vin, motor, chasis, "
-        "peso_bruto, limitaciones_dominio, partes, fuente y observacion. "
+        "anio_permiso, tipo_vehiculo, vencimiento_permiso, dueno_actual, "
+        "numero_duenos, color, combustible, vin, motor, chasis, peso_bruto, "
+        "limitaciones_dominio, partes, fuente y observacion. "
         "Patentes duplicadas se actualizan."
     ),
 )
@@ -957,7 +981,10 @@ with st.expander("Historial de cargas"):
     )
 
 st.warning(
-    "Ningún registro de esta base es una fuente oficial. Para Chile consulta "
-    "encargos por robo en Autoseguro y la situación registral en el Registro "
-    "Civil. Para otros países, consulta la autoridad de tránsito local."
+    "La base incluye datos abiertos oficiales reales de cobertura parcial, "
+    "pero no es el registro oficial nacional: los ejemplos sintéticos están "
+    "marcados como SINTÉTICO y una patente ausente no está 'sin registrar'. "
+    "Para Chile consulta encargos por robo en Autoseguro y la situación "
+    "registral en el Registro Civil. Para otros países, consulta la autoridad "
+    "de tránsito local."
 )
