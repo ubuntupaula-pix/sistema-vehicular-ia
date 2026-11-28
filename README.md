@@ -25,6 +25,10 @@ Streamlit Cloud (HTTPS). Si el navegador solicita permiso, acepta el acceso a la
   los modelos adicionales se descargan la primera vez que se seleccionan.
 - La patente leída se clasifica contra la base local SQLite y se muestra con enlaces
   de verificación oficial (Chile: Autoseguro y Registro Civil).
+- Hay tres formas de consultar: tomar foto con la cámara/subir foto del vehículo,
+  subir una **foto de la patente** (solo OCR, sin detector de vehículos), o escribir
+  la patente directamente en **Consulta directa por patente**.
+- En los tres casos se muestran los datos del vehículo disponibles en la base local.
 
 El OCR no es infalible: verifica siempre la lectura y toda coincidencia con fuentes
 oficiales.
@@ -37,9 +41,11 @@ personales y no está disponible de forma abierta. Por eso la app no promete cob
 global: usa una base **local** en `data/vehiculos.db` (SQLite), sin servicios de pago
 ni claves.
 
-- Tabla `vehiculos`: `patente`, `pais`, `estado`, `marca`, `modelo`, `anio`, `fuente`,
-  `observacion`, `actualizado`. La patente es única y se normaliza (mayúsculas, sin
-  guiones ni espacios).
+- Tabla `vehiculos`: `patente`, `pais`, `estado`, `marca`, `modelo`, `anio`,
+  `dueno_actual`, `numero_duenos`, `color`, `combustible`, `vin`, `motor`, `chasis`,
+  `peso_bruto`, `limitaciones_dominio`, `partes`, `fuente`, `observacion`,
+  `actualizado`. La patente es única y se normaliza (mayúsculas, sin guiones ni
+  espacios). Las columnas nuevas se agregan automáticamente a bases anteriores.
 - Tabla `importaciones`: historial de cargas.
 - Estados de clasificación: `REGISTRADO`, `ROBADO`, `TAG_IMPAGO`,
   `NUEVO_SIN_REGISTRO`, `REGISTRADO_EXTRANJERO` y `DESCONOCIDO`.
@@ -49,10 +55,22 @@ ni claves.
   marcados con fuente `SINTÉTICO`. No son datos reales.
 - En la sección **Base de datos local** puedes:
   - editar, agregar y borrar filas con `st.data_editor` y guardar en SQLite;
-  - importar CSV/JSON con columnas `patente,pais,estado,marca,modelo,anio,fuente,observacion`;
-    las patentes repetidas se actualizan;
+  - importar CSV/JSON con las columnas anteriores (las patentes repetidas se
+    actualizan);
   - descargar la base en CSV y consultar el historial de importaciones.
 - `data/vehiculos.csv` es un archivo de ejemplo para probar la importación.
+
+### Datos del vehículo
+
+Al consultar una patente se muestran, cuando existen en la base local: dueño actual,
+marca, modelo, año de fabricación, número de dueños, color, combustible, VIN, motor,
+chasis, peso bruto, limitaciones al dominio y partes/antecedentes.
+
+Estos datos son **informativos** y solo aparecen si están cargados en la base (los
+ejemplos son ficticios). No hay una API abierta que entregue el dueño real de cualquier
+patente. En Chile, el dueño actual, los dueños anteriores y las limitaciones se
+obtienen en el **Certificado de Anotaciones Vigentes** del Registro Civil (de pago, sin
+Clave Única); la app abre el enlace para solicitarlo.
 
 ### Persistencia y verificaciones oficiales
 
@@ -64,6 +82,7 @@ La clasificación es orientativa. Para confirmar cualquier resultado, consulta:
 
 - Robos/encargos en Chile: https://www.autoseguro.gob.cl/consultas/vehiculos-robados/
 - Registro de vehículos en Chile: http://www.registrocivil.cl/principal/canal-tramites/vehiculos-multas-y-conductores
+- Certificados en línea (Anotaciones Vigentes, padrón): https://www.registrocivil.cl/certificados
 - Otros países: autoridad de tránsito/registro local (Interpol solo mantiene una base
   policial no pública: https://www.interpol.int/How-we-work/Databases/Stolen-and-recovered-motor-vehicles)
 

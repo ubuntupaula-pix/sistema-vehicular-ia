@@ -1,4 +1,4 @@
-﻿patente,pais,estado,marca,modelo,anio,fuente,observacion
-AB1234,CL,ROBADO,Toyota,Yaris,2020,EJEMPLO,Registro ficticio de ejemplo
-AB12CD,CL,NUEVO_SIN_REGISTRO,BYD,Dolphin,2026,EJEMPLO,Auto nuevo sin registro de ejemplo
-ABC1D23,BR,REGISTRADO_EXTRANJERO,Fiat,Mobi,2023,EJEMPLO,Registro extranjero de ejemplo
+﻿patente,pais,estado,marca,modelo,anio,dueno_actual,numero_duenos,color,combustible,vin,motor,chasis,peso_bruto,limitaciones_dominio,partes,fuente,observacion
+AB1234,CL,ROBADO,Toyota,Yaris,2020,Dueño Ejemplo (SINTÉTICO),2,Blanco,Bencina,DEMO-VIN-0001,DEMO-MOTOR-0001,DEMO-CHASIS-0001,1.200 kg,Ninguna,Parte DEMO-001,EJEMPLO,Registro ficticio de ejemplo
+AB12CD,CL,NUEVO_SIN_REGISTRO,BYD,Dolphin,2026,Concesionaria Ejemplo,0,Negro,Eléctrico,DEMO-VIN-0002,DEMO-MOTOR-0002,DEMO-CHASIS-0002,1.900 kg,Sin inscripción,Sin partes,EJEMPLO,Auto nuevo sin registro de ejemplo
+ABC1D23,BR,REGISTRADO_EXTRANJERO,Fiat,Mobi,2023,Dueño Ejemplo BR (SINTÉTICO),1,Rojo,Bencina,DEMO-VIN-0003,DEMO-MOTOR-0003,DEMO-CHASIS-0003,1.050 kg,Verificar en origen,Sin partes,EJEMPLO,Registro extranjero de ejemplo

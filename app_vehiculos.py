@@ -12,6 +12,7 @@ import streamlit as st
 from ultralytics import YOLO
 
 from vehicular_db import (
+    CAMPOS_DETALLE,
     ESTADOS,
     RUTA_DB,
     consultar_vehiculo,
@@ -387,6 +388,28 @@ def leer_patente(recorte, lector, usar_allowlist, confianza_minima):
     return mejor
 
 
+def leer_patente_foto(frame, lector, usar_allowlist, confianza_minima):
+    """Lee una foto que ya contiene solo la placa, probando dos variantes."""
+    gris = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    realce = cv2.createCLAHE(
+        clipLimit=2.0, tileGridSize=(8, 8)
+    ).apply(gris)
+    variantes = [frame, cv2.cvtColor(realce, cv2.COLOR_GRAY2BGR)]
+
+    mejor = None
+    for variante in variantes:
+        lectura = leer_patente(
+            variante, lector, usar_allowlist, confianza_minima
+        )
+        if lectura and (
+            mejor is None
+            or lectura["confianza_ocr"] > mejor["confianza_ocr"]
+        ):
+            mejor = lectura
+
+    return mejor
+
+
 def analizar_imagen(
     frame, modelo_vehiculos, modelo_patentes, lector,
     usar_allowlist, confianza, busqueda_intensiva
@@ -454,6 +477,8 @@ def dibujar_anotaciones(frame, vehiculos, patentes):
         )
 
     for item in patentes:
+        if not item.get("coordenadas"):
+            continue
         x1, y1, x2, y2 = item["coordenadas"]
         cv2.rectangle(imagen, (x1, y1), (x2, y2), (0, 220, 90), 2)
         etiqueta = (
@@ -508,6 +533,15 @@ def clasificar_alerta(registro):
     ]
 
 
+CAMPOS_INFO = [
+    ("pais", "País"),
+    ("marca", "Marca"),
+    ("modelo", "Modelo"),
+    ("anio", "Año de fabricación"),
+    *[(campo, etiqueta) for campo, etiqueta in CAMPOS_DETALLE.items()],
+]
+
+
 def enlaces_oficiales(registro):
     """Enlaces de verificación manual, sin clave ni API."""
     pais = str(registro.get("pais") or "").upper()
@@ -516,6 +550,10 @@ def enlaces_oficiales(registro):
         st.link_button(
             "Consultar encargo por robo (Autoseguro CL)",
             "https://www.autoseguro.gob.cl/consultas/vehiculos-robados/",
+        )
+        st.link_button(
+            "Certificados en línea (Registro Civil CL)",
+            "https://www.registrocivil.cl/certificados",
         )
         st.link_button(
             "Trámites de vehículos (Registro Civil CL)",
@@ -531,23 +569,32 @@ def enlaces_oficiales(registro):
 
 
 def mostrar_registro(registro):
-    """Muestra la clasificación local y las opciones de verificación."""
+    """Muestra la clasificación, los datos del vehículo y las fuentes."""
     for alerta in clasificar_alerta(registro):
         st.warning(alerta)
 
     st.write(f"**Estado en la base local:** `{registro['estado']}`")
 
-    if registro["pais"]:
-        st.write(f"**País:** {registro['pais']}")
+    st.markdown("**Datos del vehículo**")
+    datos = [
+        (etiqueta, str(registro.get(campo) or "").strip())
+        for campo, etiqueta in CAMPOS_INFO
+    ]
+    datos = [(etiqueta, valor) for etiqueta, valor in datos if valor]
 
-    descripcion = " ".join(
-        str(registro[campo])
-        for campo in ("marca", "modelo", "anio")
-        if registro.get(campo)
-    ).strip()
-    if descripcion:
-        st.write(f"**Vehículo:** {descripcion}")
+    if datos:
+        columnas_datos = st.columns(2)
+        for indice, (etiqueta, valor) in enumerate(datos):
+            with columnas_datos[indice % 2]:
+                st.write(f"**{etiqueta}:** {valor}")
+    else:
+        st.caption("No hay datos de detalle cargados para esta patente.")
 
+    st.caption(
+        "Dueño, número de dueños y demás datos son informativos: provienen de "
+        "la base local/importada. En Chile, el dato oficial se obtiene con el "
+        "Certificado de Anotaciones Vigentes del Registro Civil (de pago)."
+    )
     st.caption(
         f"Fuente: {registro['fuente'] or 'Sin registro'} · "
         f"Actualizado: {registro['actualizado'] or '—'}"
@@ -564,7 +611,7 @@ st.sidebar.header("Configuración")
 
 modo = st.sidebar.radio(
     "Fuente de imagen",
-    ["Cámara web o móvil", "Subir fotografía"]
+    ["Cámara web o móvil", "Subir fotografía", "Subir foto de patente"]
 )
 
 opcion_idioma = st.sidebar.selectbox(
@@ -601,10 +648,25 @@ st.sidebar.info(
 
 base_datos = listar_registros()
 
+st.subheader("Consulta directa por patente")
+patente_consulta = st.text_input(
+    "Escribe la patente",
+    key="patente_consulta",
+    placeholder="Ej.: AB1234",
+)
+if patente_consulta.strip():
+    mostrar_registro(verificar_vehiculo(patente_consulta))
+
+st.divider()
+
 imagen = None
 
 if modo == "Cámara web o móvil":
     imagen = st.camera_input("Capturar vehículo y patente")
+elif modo == "Subir foto de patente":
+    imagen = st.file_uploader(
+        "Subir foto de la patente", type=["jpg", "jpeg", "png"]
+    )
 else:
     imagen = st.file_uploader(
         "Seleccionar fotografía", type=["jpg", "jpeg", "png"]
@@ -619,8 +681,11 @@ resultado_slot = st.container()
 if imagen is not None:
     try:
         with st.spinner("Cargando modelos de inteligencia artificial..."):
-            modelo_vehiculos, modelo_patentes = cargar_modelos()
             lector = cargar_lector(idiomas)
+            if modo == "Subir foto de patente":
+                modelo_vehiculos, modelo_patentes = None, None
+            else:
+                modelo_vehiculos, modelo_patentes = cargar_modelos()
 
         bytes_imagen = np.frombuffer(imagen.getvalue(), dtype=np.uint8)
         frame = cv2.imdecode(bytes_imagen, cv2.IMREAD_COLOR)
@@ -629,17 +694,31 @@ if imagen is not None:
             st.error("No fue posible leer la imagen.")
             st.stop()
 
-        if modelo_patentes is None:
+        if modelo_patentes is None and modo != "Subir foto de patente":
             st.info(
                 "No se encontró el detector de patentes. Se usa la búsqueda "
                 "intensiva dentro de cada vehículo."
             )
 
-        with st.spinner("Analizando vehículos y patentes..."):
-            vehiculos, patentes = analizar_imagen(
-                frame, modelo_vehiculos, modelo_patentes, lector,
-                usar_allowlist, confianza, busqueda_intensiva
-            )
+        if modo == "Subir foto de patente":
+            with st.spinner("Leyendo la patente..."):
+                lectura = leer_patente_foto(
+                    frame, lector, usar_allowlist, confianza
+                )
+
+            vehiculos = []
+            patentes = []
+            if lectura:
+                lectura["coordenadas"] = None
+                lectura["vehiculo"] = None
+                lectura["origen"] = "foto patente"
+                patentes.append(lectura)
+        else:
+            with st.spinner("Analizando vehículos y patentes..."):
+                vehiculos, patentes = analizar_imagen(
+                    frame, modelo_vehiculos, modelo_patentes, lector,
+                    usar_allowlist, confianza, busqueda_intensiva
+                )
 
         with resultado_slot:
             st.subheader("Resultado de visión artificial")
@@ -710,9 +789,13 @@ if imagen is not None:
             ]
             for item in sin_vehiculo:
                 with st.container(border=True):
+                    etiqueta = (
+                        "Patente leída desde foto"
+                        if item.get("origen") == "foto patente"
+                        else "Patente sin vehículo asociado"
+                    )
                     st.markdown(
-                        f"### 🚘 Patente sin vehículo asociado: "
-                        f"`{item['patente']}`"
+                        f"### 🚘 {etiqueta}: `{item['patente']}`"
                     )
                     st.write(f"Formato: {item['formato']}")
                     st.write(
@@ -732,15 +815,10 @@ if imagen is not None:
         st.exception(error)
 
 # =====================================================
-# 9. CONSULTA MANUAL Y BASE DE DATOS LOCAL
+# 9. BASE DE DATOS LOCAL
 # =====================================================
 
 st.divider()
-
-with st.expander("Consultar una patente sin usar la cámara"):
-    patente_manual = st.text_input("Patente a consultar", key="patente_manual")
-    if patente_manual.strip():
-        mostrar_registro(verificar_vehiculo(patente_manual))
 
 st.header("🗄️ Base de datos local")
 
@@ -778,7 +856,11 @@ configuracion_columnas = {
     ),
     "marca": st.column_config.TextColumn("Marca"),
     "modelo": st.column_config.TextColumn("Modelo"),
-    "anio": st.column_config.TextColumn("Año"),
+    "anio": st.column_config.TextColumn("Año fab."),
+    **{
+        campo: st.column_config.TextColumn(etiqueta)
+        for campo, etiqueta in CAMPOS_DETALLE.items()
+    },
     "fuente": st.column_config.TextColumn("Fuente"),
     "observacion": st.column_config.TextColumn("Observación", width="large"),
 }
@@ -816,7 +898,9 @@ archivo_importado = st.file_uploader(
     key="archivo_importado",
     help=(
         "Columnas admitidas: patente, pais, estado, marca, modelo, anio, "
-        "fuente y observacion. Patentes duplicadas se actualizan."
+        "dueno_actual, numero_duenos, color, combustible, vin, motor, chasis, "
+        "peso_bruto, limitaciones_dominio, partes, fuente y observacion. "
+        "Patentes duplicadas se actualizan."
     ),
 )
 

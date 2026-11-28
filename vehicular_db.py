@@ -33,12 +33,49 @@ COLUMNAS = [
     "marca",
     "modelo",
     "anio",
+    "dueno_actual",
+    "numero_duenos",
+    "color",
+    "combustible",
+    "vin",
+    "motor",
+    "chasis",
+    "peso_bruto",
+    "limitaciones_dominio",
+    "partes",
     "fuente",
     "observacion",
     "actualizado",
 ]
 
+CAMPOS_DETALLE = {
+    "dueno_actual": "Dueño actual",
+    "numero_duenos": "Número de dueños",
+    "color": "Color",
+    "combustible": "Combustible",
+    "vin": "VIN",
+    "motor": "Número de motor",
+    "chasis": "Número de chasis",
+    "peso_bruto": "Peso bruto vehicular",
+    "limitaciones_dominio": "Limitaciones al dominio",
+    "partes": "Partes / antecedentes",
+}
+
+COLUMNAS_NUEVAS = {
+    "dueno_actual": "TEXT NOT NULL DEFAULT ''",
+    "numero_duenos": "TEXT NOT NULL DEFAULT ''",
+    "color": "TEXT NOT NULL DEFAULT ''",
+    "combustible": "TEXT NOT NULL DEFAULT ''",
+    "vin": "TEXT NOT NULL DEFAULT ''",
+    "motor": "TEXT NOT NULL DEFAULT ''",
+    "chasis": "TEXT NOT NULL DEFAULT ''",
+    "peso_bruto": "TEXT NOT NULL DEFAULT ''",
+    "limitaciones_dominio": "TEXT NOT NULL DEFAULT ''",
+    "partes": "TEXT NOT NULL DEFAULT ''",
+}
+
 # Datos ficticios para probar la clasificación. Ninguno es un registro real.
+# Los nombres de dueño y números de identificación son inventados.
 REGISTROS_DEMO = [
     {
         "patente": "AB1234",
@@ -47,6 +84,16 @@ REGISTROS_DEMO = [
         "marca": "Toyota",
         "modelo": "Yaris",
         "anio": "2020",
+        "dueno_actual": "Dueño Demo Uno (SINTÉTICO)",
+        "numero_duenos": "2",
+        "color": "Blanco",
+        "combustible": "Bencina",
+        "vin": "DEMO-VIN-0001",
+        "motor": "DEMO-MOTOR-0001",
+        "chasis": "DEMO-CHASIS-0001",
+        "peso_bruto": "1.200 kg",
+        "limitaciones_dominio": "Ninguna registrada en el ejemplo",
+        "partes": "Parte policial DEMO-001 (ficticio)",
         "fuente": "SINTÉTICO",
         "observacion": "Demo: alerta de robo. Verificar en Autoseguro.",
     },
@@ -57,6 +104,16 @@ REGISTROS_DEMO = [
         "marca": "Volkswagen",
         "modelo": "Polo",
         "anio": "2019",
+        "dueno_actual": "Dueño Demo Dos (SINTÉTICO)",
+        "numero_duenos": "1",
+        "color": "Gris",
+        "combustible": "Diésel",
+        "vin": "DEMO-VIN-0002",
+        "motor": "DEMO-MOTOR-0002",
+        "chasis": "DEMO-CHASIS-0002",
+        "peso_bruto": "1.350 kg",
+        "limitaciones_dominio": "Prenda demo (ficticia)",
+        "partes": "Sin partes registradas",
         "fuente": "SINTÉTICO",
         "observacion": "Demo: TAG impago. Verificar con el concesionario.",
     },
@@ -67,6 +124,16 @@ REGISTROS_DEMO = [
         "marca": "Renault",
         "modelo": "Clio",
         "anio": "2021",
+        "dueno_actual": "Dueño Demo Tres (SINTÉTICO)",
+        "numero_duenos": "1",
+        "color": "Azul",
+        "combustible": "Bencina",
+        "vin": "DEMO-VIN-0003",
+        "motor": "DEMO-MOTOR-0003",
+        "chasis": "DEMO-CHASIS-0003",
+        "peso_bruto": "1.100 kg",
+        "limitaciones_dominio": "Ninguna registrada en el ejemplo",
+        "partes": "Sin partes registradas",
         "fuente": "SINTÉTICO",
         "observacion": "Demo: registrado, sin alertas en la base local.",
     },
@@ -77,6 +144,16 @@ REGISTROS_DEMO = [
         "marca": "BYD",
         "modelo": "Dolphin",
         "anio": "2026",
+        "dueno_actual": "Concesionaria Demo (sin inscripción)",
+        "numero_duenos": "0",
+        "color": "Negro",
+        "combustible": "Eléctrico",
+        "vin": "DEMO-VIN-0004",
+        "motor": "DEMO-MOTOR-0004",
+        "chasis": "DEMO-CHASIS-0004",
+        "peso_bruto": "1.900 kg",
+        "limitaciones_dominio": "Sin inscripción en la base local",
+        "partes": "Sin partes registradas",
         "fuente": "SINTÉTICO",
         "observacion": "Demo: auto nuevo sin inscripción en la base local.",
     },
@@ -87,6 +164,16 @@ REGISTROS_DEMO = [
         "marca": "Tesla",
         "modelo": "Model 3",
         "anio": "2026",
+        "dueno_actual": "Importador Demo (sin inscripción)",
+        "numero_duenos": "0",
+        "color": "Blanco",
+        "combustible": "Eléctrico",
+        "vin": "DEMO-VIN-0005",
+        "motor": "DEMO-MOTOR-0005",
+        "chasis": "DEMO-CHASIS-0005",
+        "peso_bruto": "1.830 kg",
+        "limitaciones_dominio": "Sin inscripción en la base local",
+        "partes": "Sin partes registradas",
         "fuente": "SINTÉTICO",
         "observacion": "Demo: auto nuevo sin inscripción en la base local.",
     },
@@ -97,6 +184,16 @@ REGISTROS_DEMO = [
         "marca": "Fiat",
         "modelo": "Mobi",
         "anio": "2023",
+        "dueno_actual": "Dueño extranjero Demo (SINTÉTICO)",
+        "numero_duenos": "1",
+        "color": "Rojo",
+        "combustible": "Bencina",
+        "vin": "DEMO-VIN-0006",
+        "motor": "DEMO-MOTOR-0006",
+        "chasis": "DEMO-CHASIS-0006",
+        "peso_bruto": "1.050 kg",
+        "limitaciones_dominio": "Verificar en el país de origen",
+        "partes": "Sin partes registradas",
         "fuente": "SINTÉTICO",
         "observacion": "Demo: registro extranjero. Verificar en el país de origen.",
     },
@@ -145,6 +242,16 @@ def inicializar_db():
                 marca TEXT NOT NULL DEFAULT '',
                 modelo TEXT NOT NULL DEFAULT '',
                 anio TEXT NOT NULL DEFAULT '',
+                dueno_actual TEXT NOT NULL DEFAULT '',
+                numero_duenos TEXT NOT NULL DEFAULT '',
+                color TEXT NOT NULL DEFAULT '',
+                combustible TEXT NOT NULL DEFAULT '',
+                vin TEXT NOT NULL DEFAULT '',
+                motor TEXT NOT NULL DEFAULT '',
+                chasis TEXT NOT NULL DEFAULT '',
+                peso_bruto TEXT NOT NULL DEFAULT '',
+                limitaciones_dominio TEXT NOT NULL DEFAULT '',
+                partes TEXT NOT NULL DEFAULT '',
                 fuente TEXT NOT NULL DEFAULT '',
                 observacion TEXT NOT NULL DEFAULT '',
                 actualizado TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -163,16 +270,24 @@ def inicializar_db():
             """
         )
 
+        # Base creada con una versión anterior: agrega columnas faltantes.
+        existentes = {
+            fila["name"]
+            for fila in conn.execute("PRAGMA table_info(vehiculos)").fetchall()
+        }
+        for columna, tipo in COLUMNAS_NUEVAS.items():
+            if columna not in existentes:
+                conn.execute(
+                    f"ALTER TABLE vehiculos ADD COLUMN {columna} {tipo}"
+                )
+
         total = conn.execute("SELECT COUNT(*) FROM vehiculos").fetchone()[0]
         if total == 0:
+            columnas_demo = [c for c in COLUMNAS if c in REGISTROS_DEMO[0]]
+            nombres = ", ".join(columnas_demo)
+            marcadores = ", ".join(f":{c}" for c in columnas_demo)
             conn.executemany(
-                """
-                INSERT INTO vehiculos
-                    (patente, pais, estado, marca, modelo, anio, fuente, observacion)
-                VALUES
-                    (:patente, :pais, :estado, :marca, :modelo, :anio,
-                     :fuente, :observacion)
-                """,
+                f"INSERT INTO vehiculos ({nombres}) VALUES ({marcadores})",
                 REGISTROS_DEMO,
             )
             conn.execute(
@@ -188,15 +303,13 @@ def listar_registros():
     """Devuelve todos los registros como DataFrame."""
     inicializar_db()
     with conexion() as conn:
-        filas = conn.execute(
-            """
-            SELECT id, patente, pais, estado, marca, modelo, anio, fuente,
-                   observacion, actualizado
-            FROM vehiculos
-            ORDER BY id
-            """
-        ).fetchall()
-    return pd.DataFrame([dict(fila) for fila in filas], columns=COLUMNAS)
+        filas = conn.execute("SELECT * FROM vehiculos ORDER BY id").fetchall()
+
+    datos = pd.DataFrame([dict(fila) for fila in filas])
+    for columna in COLUMNAS:
+        if columna not in datos.columns:
+            datos[columna] = ""
+    return datos[COLUMNAS]
 
 
 def _texto(valor, defecto=""):
@@ -210,6 +323,24 @@ def _texto(valor, defecto=""):
     return str(valor)
 
 
+def _registro_no_encontrado(clave, observacion):
+    registro = {campo: "" for campo in COLUMNAS_NUEVAS}
+    registro.update({
+        "id": None,
+        "encontrado": False,
+        "patente": clave,
+        "pais": "",
+        "estado": "DESCONOCIDO",
+        "marca": "",
+        "modelo": "",
+        "anio": "",
+        "fuente": "",
+        "observacion": observacion,
+        "actualizado": "",
+    })
+    return registro
+
+
 def _preparar(item, nombre_fuente):
     estado = _texto(item.get("estado"), "DESCONOCIDO").upper()
     if estado not in ESTADOS:
@@ -221,24 +352,29 @@ def _preparar(item, nombre_fuente):
         "marca": _texto(item.get("marca")),
         "modelo": _texto(item.get("modelo")),
         "anio": _texto(item.get("anio")),
+        **{campo: _texto(item.get(campo)) for campo in COLUMNAS_NUEVAS},
         "fuente": _texto(item.get("fuente"), str(nombre_fuente)),
         "observacion": _texto(item.get("observacion")),
     }
 
 
-_SQL_UPSERT = """
-INSERT INTO vehiculos
-    (patente, pais, estado, marca, modelo, anio, fuente, observacion)
-VALUES
-    (:patente, :pais, :estado, :marca, :modelo, :anio, :fuente, :observacion)
+_CAMPOS_UPSERT = [
+    "patente",
+    "pais",
+    "estado",
+    "marca",
+    "modelo",
+    "anio",
+    *COLUMNAS_NUEVAS.keys(),
+    "fuente",
+    "observacion",
+]
+
+_SQL_UPSERT = f"""
+INSERT INTO vehiculos ({", ".join(_CAMPOS_UPSERT)})
+VALUES ({", ".join(f":{campo}" for campo in _CAMPOS_UPSERT)})
 ON CONFLICT(patente) DO UPDATE SET
-    pais = excluded.pais,
-    estado = excluded.estado,
-    marca = excluded.marca,
-    modelo = excluded.modelo,
-    anio = excluded.anio,
-    fuente = excluded.fuente,
-    observacion = excluded.observacion,
+    {", ".join(f"{campo} = excluded.{campo}" for campo in _CAMPOS_UPSERT if campo != "patente")},
     actualizado = CURRENT_TIMESTAMP
 """
 
@@ -249,18 +385,9 @@ def consultar_vehiculo(patente):
     inicializar_db()
 
     if not clave:
-        return {
-            "encontrado": False,
-            "patente": "",
-            "pais": "",
-            "estado": "DESCONOCIDO",
-            "marca": "",
-            "modelo": "",
-            "anio": "",
-            "fuente": "",
-            "observacion": "No se ingresó una patente válida.",
-            "actualizado": "",
-        }
+        return _registro_no_encontrado(
+            "", "No se ingresó una patente válida."
+        )
 
     with conexion() as conn:
         fila = conn.execute(
@@ -268,21 +395,11 @@ def consultar_vehiculo(patente):
         ).fetchone()
 
     if fila is None:
-        return {
-            "encontrado": False,
-            "patente": clave,
-            "pais": "",
-            "estado": "DESCONOCIDO",
-            "marca": "",
-            "modelo": "",
-            "anio": "",
-            "fuente": "",
-            "observacion": (
-                "Sin coincidencia en la base local. Esto NO significa que el "
-                "vehículo esté sin registrar: verifica con fuentes oficiales."
-            ),
-            "actualizado": "",
-        }
+        return _registro_no_encontrado(
+            clave,
+            "Sin coincidencia en la base local. Esto NO significa que el "
+            "vehículo esté sin registrar: verifica con fuentes oficiales.",
+        )
 
     registro = dict(fila)
     registro["encontrado"] = True
