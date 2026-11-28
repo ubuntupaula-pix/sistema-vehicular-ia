@@ -104,8 +104,8 @@ st.markdown("""
 **Inteligencia Artificial aplicada a seguridad vial**
 
 Detección de vehículos, lectura de patentes chilenas e internacionales
-(foto o cámara del móvil) y verificación de registros de TAG impago
-y vehículos robados.
+(foto o cámara del móvil) y clasificación orientativa contra una base
+local SQLite editable.
 """)
 
 # =====================================================
