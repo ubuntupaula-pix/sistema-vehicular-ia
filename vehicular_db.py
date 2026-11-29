@@ -8,6 +8,7 @@ CSV/JSON. La clasificación es orientativa: las consultas oficiales completas
 deben hacerse en el Registro Civil y Autoseguro (ver README).
 """
 
+import hashlib
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -296,6 +297,14 @@ def inicializar_db():
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS metadata (
+                clave TEXT PRIMARY KEY,
+                valor TEXT NOT NULL
+            )
+            """
+        )
 
         # Base creada con una versión anterior: agrega columnas faltantes.
         existentes = {
@@ -352,27 +361,46 @@ def inicializar_db():
             )
 
         # Snapshot oficial real: se agrega también a bases creadas antes.
-        ya_cargado = conn.execute(
-            """
-            SELECT 1 FROM importaciones
-            WHERE nombre = ? LIMIT 1
-            """,
-            ("Datos oficiales abiertos (datos.gob.cl)",),
+        # La huella evita que una base ya existente conserve patentes de una
+        # versión anterior del CSV cuando Streamlit actualiza solo el código.
+        huella = ""
+        if RUTA_OFICIAL.exists():
+            huella = hashlib.sha256(RUTA_OFICIAL.read_bytes()).hexdigest()
+        guardada = conn.execute(
+            "SELECT valor FROM metadata WHERE clave = ?",
+            ("oficiales_sha256",),
         ).fetchone()
-        if not ya_cargado:
+        valor_guardado = guardada["valor"] if guardada else ""
+        if huella and huella != valor_guardado:
             oficiales = cargar_registros_oficiales()
+            conn.execute("DELETE FROM vehiculos WHERE fuente = 'OFICIAL'")
             valores_oficiales = []
             for item in oficiales:
                 valores = _preparar(item, "OFICIAL")
                 if valores["patente"]:
                     valores_oficiales.append(valores)
             conn.executemany(_SQL_UPSERT, valores_oficiales)
+            ya_importado = conn.execute(
+                """
+                SELECT 1 FROM importaciones
+                WHERE nombre = ? LIMIT 1
+                """,
+                ("Datos oficiales abiertos (datos.gob.cl)",),
+            ).fetchone()
+            if not ya_importado:
+                conn.execute(
+                    """
+                    INSERT INTO importaciones (nombre, tipo, registros)
+                    VALUES (?, ?, ?)
+                    """,
+                    ("Datos oficiales abiertos (datos.gob.cl)", "OFICIAL", len(oficiales)),
+                )
             conn.execute(
                 """
-                INSERT INTO importaciones (nombre, tipo, registros)
-                VALUES (?, ?, ?)
+                INSERT INTO metadata (clave, valor) VALUES (?, ?)
+                ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor
                 """,
-                ("Datos oficiales abiertos (datos.gob.cl)", "OFICIAL", len(oficiales)),
+                ("oficiales_sha256", huella),
             )
 
 

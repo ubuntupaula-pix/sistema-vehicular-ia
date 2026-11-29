@@ -13,6 +13,9 @@ disponibles aunque el portal cambie de URL: es una copia local con licencia abie
 
 ## Transformación aplicada
 
+- La app guarda la huella SHA256 del CSV en la base SQLite. Si el snapshot cambia,
+  reemplaza solo las filas oficiales para que Streamlit Cloud use siempre la versión
+  versionada en el repositorio, sin borrar importaciones propias.
 - Una fila por patente (`115.075` patentes únicas); si una patente aparece en varias
   comunas/años se conservan todos los años y comunas en `observacion`.
 - Las patentes se normalizan a mayúsculas sin guiones ni espacios. En Pudahuel solo se
