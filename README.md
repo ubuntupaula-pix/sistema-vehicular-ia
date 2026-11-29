@@ -17,11 +17,15 @@ Streamlit Cloud (HTTPS). Si el navegador solicita permiso, acepta el acceso a la
 - Detecta vehículos (auto, moto, bus, camión y tren) y asocia cada patente al vehículo
   que la contiene.
 - Usa el detector de placas y, si no encuentra ninguna, busca OCR en la parte baja de
-  cada vehículo (activable con **Búsqueda intensiva de patentes**).
+  cada vehículo (activable con **Búsqueda intensiva de patentes**). Si tampoco hay
+  resultado, aplica OCR de respaldo a toda la imagen con un umbral más permisivo:
+  así una foto de cámara con la placa legible igual puede consultarse.
 - Reconoce formatos chilenos clásicos y nuevos, Mercosur/Brasil, Unión Europea,
   Reino Unido, Norteamérica y un formato internacional genérico.
 - Corrige confusiones típicas del OCR (`O/0`, `I/1`, `B/8`, `Z/2`) y elimina prefijos
-  de país escritos delante de la placa (por ejemplo `CL AB1234`).
+  de país escritos delante de la placa (por ejemplo `CL AB1234`). La corrección
+  prioriza los formatos chilenos: `AB191O` se convierte en `AB1910` en vez de
+  quedarse como un formato extranjero aproximado.
 - El alfabeto latino es el predeterminado y cubre Chile, América, Europa y Oceanía.
   En el sidebar se pueden elegir alfabetos cirílico, chino/japonés/coreano y árabe;
   los modelos adicionales se descargan la primera vez que se seleccionan.

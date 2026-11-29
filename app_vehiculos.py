@@ -191,15 +191,26 @@ def clasificar_formato(texto):
     return "Internacional"
 
 
-def mejor_lectura(texto_ocr):
-    """Devuelve (patente, formato, prefijo) o None si no parece una placa."""
-    texto, prefijo = quitar_prefijo(limpiar_texto(texto_ocr))
-    nombres = [nombre for nombre, _ in FORMATOS_PLACA]
-    especificos = set(nombres[:5])
+FORMATOS_CHILE = {"Chile (clásica)", "Chile (nueva)"}
+FORMATOS_ESPECIFICOS = {
+    "Chile (clásica)",
+    "Chile (nueva)",
+    "Mercosur / Brasil",
+    "Unión Europea",
+    "Reino Unido",
+}
 
-    formato_original = clasificar_formato(texto)
-    if es_patente_valida(texto) and formato_original in especificos:
-        return texto, formato_original, prefijo
+
+def mejor_lectura(texto_ocr):
+    """Devuelve (patente, formato, prefijo) o None si no parece una placa.
+
+    Se corrigen confusiones típicas del OCR (O/0, I/1, etc.) incluso cuando el
+    texto original encaja en un formato extranjero permisivo. Así ``AB191O``
+    se convierte en ``AB1910`` y puede consultarse en la base chilena.
+    """
+    texto, prefijo = quitar_prefijo(limpiar_texto(texto_ocr))
+    if not texto:
+        return None
 
     # Sin al menos un dígito, cualquier "corrección" sería una invención.
     if not any(caracter.isdigit() for caracter in texto):
@@ -211,14 +222,11 @@ def mejor_lectura(texto_ocr):
             continue
 
         formato = clasificar_formato(variante)
-        especificidad = (
-            nombres.index(formato) if formato in nombres else len(nombres)
-        )
         distancia = sum(a != b for a, b in zip(variante, texto))
         candidato = (
-            0 if formato in especificos else 1,
+            0 if formato in FORMATOS_CHILE else 1,
+            0 if formato in FORMATOS_ESPECIFICOS else 1,
             distancia,
-            especificidad,
             -sum(caracter.isdigit() for caracter in variante),
             variante,
             formato,
@@ -410,6 +418,39 @@ def leer_patente_foto(frame, lector, usar_allowlist, confianza_minima):
     return mejor
 
 
+def leer_imagen_completa(frame, lector, usar_allowlist, confianza):
+    """Respaldo: aplica OCR a toda la foto cuando no hay cajas detectadas."""
+    alto, ancho = frame.shape[:2]
+    gris = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    realce = cv2.createCLAHE(
+        clipLimit=2.0, tileGridSize=(8, 8)
+    ).apply(gris)
+
+    regiones = [
+        frame,
+        frame[int(alto * 0.35):, :],
+        frame[:, int(ancho * 0.08):int(ancho * 0.92)],
+        cv2.cvtColor(realce, cv2.COLOR_GRAY2BGR),
+    ]
+
+    # Un respaldo más permisivo compensa fotos de cámara poco nítidas.
+    umbral_respaldo = max(0.0, confianza - 0.15)
+    mejor = None
+    for region in regiones:
+        if region is None or region.size == 0:
+            continue
+        lectura = leer_patente(
+            region, lector, usar_allowlist, umbral_respaldo
+        )
+        if lectura and (
+            mejor is None
+            or lectura["confianza_ocr"] > mejor["confianza_ocr"]
+        ):
+            mejor = lectura
+
+    return mejor
+
+
 def analizar_imagen(
     frame, modelo_vehiculos, modelo_patentes, lector,
     usar_allowlist, confianza, busqueda_intensiva
@@ -462,7 +503,21 @@ def analizar_imagen(
         ):
             unicas[clave] = item
 
-    return vehiculos, list(unicas.values())
+    patentes = list(unicas.values())
+
+    # Último recurso para fotos de cámara: la placa puede estar legible aunque
+    # el detector de vehículos o de placas no haya generado ninguna caja.
+    if not patentes:
+        lectura = leer_imagen_completa(
+            frame, lector, usar_allowlist, confianza
+        )
+        if lectura:
+            lectura["coordenadas"] = None
+            lectura["vehiculo"] = None
+            lectura["origen"] = "imagen completa"
+            patentes.append(lectura)
+
+    return vehiculos, patentes
 
 
 def dibujar_anotaciones(frame, vehiculos, patentes):
@@ -652,7 +707,8 @@ busqueda_intensiva = st.sidebar.toggle(
     value=True,
     help=(
         "Si el detector no encuentra la placa, busca OCR dentro de cada "
-        "vehículo. Es más lento pero reconoce más países."
+        "vehículo y, como último recurso, en toda la imagen. Es más lento "
+        "pero reconoce más países y fotos de cámara."
     )
 )
 
@@ -806,11 +862,12 @@ if imagen is not None:
             ]
             for item in sin_vehiculo:
                 with st.container(border=True):
-                    etiqueta = (
-                        "Patente leída desde foto"
-                        if item.get("origen") == "foto patente"
-                        else "Patente sin vehículo asociado"
-                    )
+                    if item.get("origen") == "foto patente":
+                        etiqueta = "Patente leída desde foto"
+                    elif item.get("origen") == "imagen completa":
+                        etiqueta = "Patente leída en la imagen completa"
+                    else:
+                        etiqueta = "Patente sin vehículo asociado"
                     st.markdown(
                         f"### 🚘 {etiqueta}: `{item['patente']}`"
                     )
@@ -818,6 +875,12 @@ if imagen is not None:
                     st.write(
                         f"Confianza OCR: {item['confianza_ocr']:.2%}"
                     )
+                    if item.get("origen") == "imagen completa":
+                        st.caption(
+                            "Lectura de respaldo: los detectores no "
+                            "encontraron la placa y se aplicó OCR a toda "
+                            "la imagen con un umbral más permisivo."
+                        )
                     mostrar_registro(verificar_vehiculo(item["patente"]))
 
             st.divider()
