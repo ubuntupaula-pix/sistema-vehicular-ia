@@ -3,6 +3,7 @@ import base64
 import itertools
 import json
 import re
+import tempfile
 from pathlib import Path
 
 import cv2
@@ -16,11 +17,16 @@ from vehicular_db import (
     ESTADOS,
     RUTA_DB,
     consultar_vehiculo,
+    contar_registros,
+    contar_registros_filtrados,
+    eliminar_registros,
+    exportar_csv,
     guardar_ediciones,
     importar_registros,
     listar_importaciones,
-    listar_registros,
+    listar_registros_filtrados,
     normalizar_patente,
+    resumen_estados,
 )
 
 # =====================================================
@@ -43,6 +49,59 @@ CLASES_VEHICULO = {"car", "motorcycle", "bus", "truck", "train"}
 
 # RapidOCR trae sus modelos dentro del paquete: no hay descargas en runtime.
 IDIOMAS_OCR = {"Latino (integrado)": ("en",)}
+
+
+# La tabla completa tiene cientos de miles de filas: cargarla en cada rerun
+# (y peor aún, convertirla en CSV en cada rerun) agotaba la memoria del plan
+# gratuito de Streamlit Cloud. Solo se consultan páginas cortas y agregados.
+def _marcador_db():
+    try:
+        estado = RUTA_DB.stat()
+        return (estado.st_mtime_ns, estado.st_size)
+    except FileNotFoundError:
+        return (0, 0)
+
+
+@st.cache_data(show_spinner=False)
+def _resumen_cached(marker):
+    return resumen_estados()
+
+
+@st.cache_data(show_spinner=False)
+def _total_filtrado_cached(marker, patente, estado, fuente):
+    return contar_registros_filtrados(patente, estado, fuente)
+
+
+@st.cache_data(show_spinner=False)
+def _filtrados_cached(marker, patente, estado, fuente, limite, desplazamiento):
+    return listar_registros_filtrados(
+        patente, estado, fuente, limite, desplazamiento
+    )
+
+
+def _preparar_descarga_completa():
+    """Genera el CSV completo bajo demanda, sin retenerlo en memoria."""
+    handle_anterior = st.session_state.pop("csv_completo_handle", None)
+    if handle_anterior is not None:
+        try:
+            handle_anterior.close()
+        except OSError:
+            pass
+    ruta_anterior = st.session_state.pop("csv_completo_path", None)
+    if ruta_anterior:
+        try:
+            Path(ruta_anterior).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    temporal = tempfile.NamedTemporaryFile(
+        mode="w", suffix=".csv", delete=False, encoding="utf-8-sig", newline=""
+    )
+    ruta = Path(temporal.name)
+    temporal.close()
+    exportar_csv(ruta)
+    st.session_state["csv_completo_path"] = str(ruta)
+    st.session_state["csv_completo_handle"] = open(ruta, "rb")
 
 # Se prueban en orden: los formatos específicos antes que los genéricos.
 FORMATOS_PLACA = [
@@ -1039,7 +1098,9 @@ st.sidebar.info(
     "oficial nacional: verifica siempre con las fuentes gubernamentales."
 )
 
-base_datos = listar_registros()
+total_registros = contar_registros()
+marcador_db = _marcador_db()
+conteos = _resumen_cached(marcador_db)
 
 st.subheader("Consulta directa por patente")
 patente_consulta = st.text_input(
@@ -1137,7 +1198,7 @@ if imagen is not None:
             col1, col2, col3 = st.columns(3)
             col1.metric("Vehículos detectados", len(vehiculos))
             col2.metric("Patentes reconocidas", len(patentes))
-            col3.metric("Registros consultados", len(base_datos))
+            col3.metric("Registros en la base local", total_registros)
 
             st.subheader("Análisis de seguridad vehicular")
 
@@ -1246,10 +1307,10 @@ st.caption(
 st.caption(
     f"Archivo local: `{RUTA_DB}` · Los cambios se conservan mientras la "
     "instancia de la app siga viva; Streamlit Cloud reinicia el archivo al "
-    "redesplegar. Usa la descarga CSV para conservar tu información."
+    "redesplegar. Usa la descarga CSV (filtrada o completa, esta última bajo "
+    "demanda) para conservar tu información."
 )
 
-conteos = base_datos["estado"].value_counts()
 columnas_metricas = st.columns(3)
 for indice, estado in enumerate(ESTADOS):
     with columnas_metricas[indice % 3]:
@@ -1259,6 +1320,42 @@ for indice, estado in enumerate(ESTADOS):
         )
 
 st.subheader("Registros y edición")
+
+st.caption(
+    "El editor muestra solo una página de resultados para no saturar la "
+    "memoria de Streamlit Cloud. Filtra por patente, estado o fuente para "
+    "encontrar el registro que quieres modificar; también puedes filtrar por "
+    "fuente o comuna. Los cambios se guardan sin borrar las demás patentes."
+)
+
+col_filtro_patente, col_filtro_estado, col_filtro_fuente = st.columns(3)
+with col_filtro_patente:
+    filtro_patente = st.text_input("Filtrar por patente", key="filtro_patente")
+with col_filtro_estado:
+    filtro_estado = st.selectbox(
+        "Filtrar por estado", ["Todos", *ESTADOS], key="filtro_estado"
+    )
+with col_filtro_fuente:
+    filtro_fuente = st.text_input(
+        "Filtrar por fuente o comuna",
+        key="filtro_fuente",
+        placeholder="Ej.: Pudahuel",
+    )
+
+limite_editor = st.slider(
+    "Filas visibles", 50, 1000, 200, step=50, key="limite_editor"
+)
+
+total_filtrado = _total_filtrado_cached(
+    marcador_db, filtro_patente, filtro_estado, filtro_fuente
+)
+base_visible = _filtrados_cached(
+    marcador_db, filtro_patente, filtro_estado, filtro_fuente, limite_editor, 0
+)
+st.caption(
+    f"Mostrando {len(base_visible)} de {total_filtrado} registros "
+    f"coincidentes ({total_registros} en la base local)."
+)
 
 configuracion_columnas = {
     "id": None,
@@ -1280,7 +1377,7 @@ configuracion_columnas = {
 }
 
 editados = st.data_editor(
-    base_datos,
+    base_visible,
     column_config=configuracion_columnas,
     num_rows="dynamic",
     hide_index=True,
@@ -1291,18 +1388,59 @@ editados = st.data_editor(
 col_guardar, col_descargar = st.columns(2)
 with col_guardar:
     if st.button("Guardar cambios", type="primary", key="guardar_base"):
-        total = guardar_ediciones(editados)
-        st.success(f"Base local actualizada con {total} registros.")
+        originales = {
+            normalizar_patente(valor)
+            for valor in base_visible["patente"]
+            if normalizar_patente(valor)
+        }
+        actuales = {
+            normalizar_patente(valor)
+            for valor in editados["patente"]
+            if normalizar_patente(valor)
+        }
+        borradas = originales - actuales
+        if borradas:
+            eliminar_registros(borradas)
+        guardados = guardar_ediciones(editados)
+        st.cache_data.clear()
+        mensaje = f"{guardados} registros guardados"
+        if borradas:
+            mensaje += f" y {len(borradas)} eliminados"
+        st.success(f"Base local actualizada: {mensaje}.")
         st.rerun()
 
 with col_descargar:
     st.download_button(
-        "Descargar base local (CSV)",
-        data=base_datos.to_csv(index=False).encode("utf-8-sig"),
-        file_name="vehiculos_local.csv",
+        "Descargar filtrado (CSV)",
+        data=editados.to_csv(index=False).encode("utf-8-sig"),
+        file_name="vehiculos_filtrados.csv",
         mime="text/csv",
         width="stretch",
     )
+
+st.markdown("##### Descarga completa")
+col_preparar, col_completa = st.columns(2)
+with col_preparar:
+    if st.button(
+        "Preparar descarga completa (CSV)", key="preparar_csv_completo"
+    ):
+        with st.spinner("Generando el CSV completo..."):
+            _preparar_descarga_completa()
+        st.rerun()
+with col_completa:
+    handle_csv = st.session_state.get("csv_completo_handle")
+    if handle_csv is not None:
+        handle_csv.seek(0)
+        st.download_button(
+            "Descargar base completa (CSV)",
+            data=handle_csv,
+            file_name="vehiculos_local.csv",
+            mime="text/csv",
+            width="stretch",
+            key="descargar_csv_completo",
+        )
+    else:
+        st.caption("El CSV completo se genera solo cuando lo solicitas.")
 
 st.subheader("Importar datos autorizados")
 

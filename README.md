@@ -73,10 +73,14 @@ ni claves.
   `SINTÉTICO`. Estos últimos no son datos reales y sirven solo para probar alertas
   que no aparecen en los datasets abiertos.
 - En la sección **Base de datos local** puedes:
-  - editar, agregar y borrar filas con `st.data_editor` y guardar en SQLite;
+  - filtrar por patente, estado, fuente o comuna y editar, agregar o borrar
+    filas de la página visible con `st.data_editor`; al guardar, solo se
+    modifican esas filas y el resto de la base se conserva;
   - importar CSV/JSON con las columnas anteriores (las patentes repetidas se
     actualizan);
-  - descargar la base en CSV y consultar el historial de importaciones.
+  - descargar el filtrado en CSV o generar bajo demanda el CSV completo (para
+    no cargar 461.066 filas en memoria en cada rerun) y consultar el historial
+    de importaciones.
 - `data/vehiculos.csv` es un archivo de ejemplo para probar la importación.
 
 ### Datos oficiales abiertos reales (gratuitos y conservados en el repo)
@@ -147,7 +151,8 @@ Clave Única); la app abre el enlace para solicitarlo.
 
 El archivo SQLite se crea en el equipo donde corre la app. En local los cambios
 persisten; en Streamlit Cloud el sistema de archivos es efímero y el archivo se
-reinicia al redesplegar, así que descarga el CSV si quieres conservar tus datos.
+reinicia al redesplegar, así que usa **Preparar descarga completa (CSV)** si
+quieres conservar todos tus datos (el archivo se genera solo al solicitarlo).
 
 La clasificación es orientativa. Para confirmar cualquier resultado, consulta:
 

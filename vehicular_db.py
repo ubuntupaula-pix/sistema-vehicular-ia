@@ -8,6 +8,7 @@ CSV/JSON. La clasificación es orientativa: las consultas oficiales completas
 deben hacerse en el Registro Civil y Autoseguro (ver README).
 """
 
+import csv
 import hashlib
 import re
 import sqlite3
@@ -510,6 +511,98 @@ def listar_registros():
     return datos[COLUMNAS]
 
 
+def contar_registros():
+    """Cuenta las filas sin construir un DataFrame."""
+    inicializar_db()
+    with conexion() as conn:
+        return conn.execute("SELECT COUNT(*) FROM vehiculos").fetchone()[0]
+
+
+def resumen_estados():
+    """Conteo por estado calculado en SQLite, sin cargar la tabla completa."""
+    inicializar_db()
+    with conexion() as conn:
+        filas = conn.execute(
+            "SELECT estado, COUNT(*) AS total FROM vehiculos GROUP BY estado"
+        ).fetchall()
+    return {fila["estado"]: fila["total"] for fila in filas}
+
+
+def _condiciones_filtro(patente="", estado="", fuente=""):
+    condiciones = []
+    parametros = []
+    if patente:
+        condiciones.append("patente LIKE ?")
+        parametros.append(f"%{normalizar_patente(patente)}%")
+    if estado and estado != "Todos":
+        condiciones.append("estado = ?")
+        parametros.append(estado)
+    if fuente:
+        texto = f"%{str(fuente).strip()}%"
+        condiciones.append("(fuente LIKE ? OR observacion LIKE ?)")
+        parametros.extend([texto, texto])
+    where = (" WHERE " + " AND ".join(condiciones)) if condiciones else ""
+    return where, parametros
+
+
+def contar_registros_filtrados(patente="", estado="", fuente=""):
+    """Cuenta los registros que coinciden con los filtros del editor."""
+    inicializar_db()
+    where, parametros = _condiciones_filtro(patente, estado, fuente)
+    with conexion() as conn:
+        return conn.execute(
+            f"SELECT COUNT(*) FROM vehiculos{where}", parametros
+        ).fetchone()[0]
+
+
+def listar_registros_filtrados(
+    patente="", estado="", fuente="", limite=200, desplazamiento=0
+):
+    """Devuelve una página corta para mostrar en la interfaz."""
+    inicializar_db()
+    where, parametros = _condiciones_filtro(patente, estado, fuente)
+    columnas = ", ".join(COLUMNAS)
+    with conexion() as conn:
+        filas = conn.execute(
+            f"SELECT {columnas} FROM vehiculos{where} "
+            "ORDER BY id LIMIT ? OFFSET ?",
+            (*parametros, int(limite), int(desplazamiento)),
+        ).fetchall()
+    return pd.DataFrame([dict(fila) for fila in filas], columns=COLUMNAS)
+
+
+def exportar_csv(ruta):
+    """Escribe la tabla completa en CSV sin cargarla toda en memoria."""
+    inicializar_db()
+    columnas = ", ".join(COLUMNAS)
+    with conexion() as conn, open(
+        ruta, "w", encoding="utf-8-sig", newline=""
+    ) as salida:
+        escritor = csv.writer(salida)
+        escritor.writerow(COLUMNAS)
+        for fila in conn.execute(
+            f"SELECT {columnas} FROM vehiculos ORDER BY id"
+        ):
+            escritor.writerow([fila[columna] or "" for columna in COLUMNAS])
+    return ruta
+
+
+def eliminar_registros(patentes):
+    """Elimina las patentes indicadas, normalizadas como claves de búsqueda."""
+    claves = list(dict.fromkeys(
+        clave for clave in (normalizar_patente(p) for p in patentes) if clave
+    ))
+    if not claves:
+        return 0
+    inicializar_db()
+    with conexion() as conn:
+        conn.executemany(
+            "DELETE FROM vehiculos WHERE patente = ?",
+            [(clave,) for clave in claves],
+        )
+    return len(claves)
+
+
 def _texto(valor, defecto=""):
     if valor is None:
         return defecto
@@ -654,7 +747,7 @@ def importar_registros(registros, nombre="importación", tipo="CSV"):
 
 
 def guardar_ediciones(registros):
-    """Reemplaza la tabla con el contenido editado y devuelve el total."""
+    """Actualiza o inserta solo las filas entregadas; conserva las demás."""
     inicializar_db()
 
     if isinstance(registros, pd.DataFrame):
@@ -663,30 +756,29 @@ def guardar_ediciones(registros):
         items = list(registros or [])
 
     guardados = 0
-    with conexion() as conn:
-        conn.execute("DELETE FROM vehiculos")
-        vistos = set()
-        valores_editados = []
+    vistos = set()
+    valores_editados = []
+    for item in items:
+        if not hasattr(item, "get"):
+            continue
+        valores = _preparar(item, "EDICIÓN MANUAL")
+        patente = valores["patente"]
+        if not patente or patente in vistos:
+            continue
+        vistos.add(patente)
+        valores_editados.append(valores)
+        guardados += 1
 
-        for item in items:
-            if not hasattr(item, "get"):
-                continue
-            valores = _preparar(item, "EDICIÓN MANUAL")
-            patente = valores["patente"]
-            if not patente or patente in vistos:
-                continue
-            vistos.add(patente)
-            valores_editados.append(valores)
-            guardados += 1
-
-        conn.executemany(_SQL_UPSERT, valores_editados)
-        conn.execute(
-            """
-            INSERT INTO importaciones (nombre, tipo, registros)
-            VALUES (?, ?, ?)
-            """,
-            ("Edición manual", "EDITOR", guardados),
-        )
+    if valores_editados:
+        with conexion() as conn:
+            conn.executemany(_SQL_UPSERT, valores_editados)
+            conn.execute(
+                """
+                INSERT INTO importaciones (nombre, tipo, registros)
+                VALUES (?, ?, ?)
+                """,
+                ("Edición manual", "EDITOR", guardados),
+            )
 
     return guardados
 
