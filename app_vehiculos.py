@@ -715,8 +715,9 @@ busqueda_intensiva = st.sidebar.toggle(
 st.sidebar.info(
     "La clasificación usa una base SQLite local con datos abiertos oficiales "
     "reales (permisos de circulación de municipalidades chilenas), ejemplos "
-    "sintéticos y registros que importes. No es el registro oficial nacional: "
-    "verifica siempre con las fuentes gubernamentales."
+    "sintéticos y registros que importes. Si los detectores no encuentran la "
+    "placa, se aplica OCR de respaldo a toda la imagen. No es el registro "
+    "oficial nacional: verifica siempre con las fuentes gubernamentales."
 )
 
 base_datos = listar_registros()
