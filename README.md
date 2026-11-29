@@ -37,8 +37,8 @@ permiso, acéptalo. En móvil se solicita la cámara trasera (`facingMode: envir
   prioriza los formatos chilenos: `AB191O` se convierte en `AB1910` en vez de
   quedarse como un formato extranjero aproximado.
 - El alfabeto latino integrado cubre Chile, América, Europa y Oceanía. Los modelos
-  vienen dentro de `rapidocr-onnxruntime`, así que no se descarga nada en runtime y no
-  se necesita clave ni conexión externa para leer una patente.
+  vienen dentro de `rapidocr-onnxruntime` (Apache-2.0), así que no se descarga nada en
+  runtime y no se necesita clave ni conexión externa para leer una patente.
 - La patente leída se clasifica contra la base local SQLite y se muestra con enlaces
   de verificación oficial (Chile: Autoseguro y Registro Civil).
 - Hay cuatro formas de consultar: foto con la cámara/subir foto del vehículo,
