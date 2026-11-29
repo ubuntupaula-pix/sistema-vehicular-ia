@@ -17,7 +17,7 @@ del repositorio.
   forzar una lectura con **📸 Leer ahora** y liberar la cámara con **■ Detener**.
 - El flujo en vivo usa un componente Streamlit v2 (`st.components.v2.component`) dentro
   de un `st.fragment`: cada cuadro actualiza solo el panel de cámara, sin recargar la
-  tabla de más de 115.000 registros ni reiniciar el resto de la app.
+  tabla de más de 461.000 registros ni reiniciar el resto de la app.
 
 El navegador solo permite la cámara en HTTPS (Streamlit Cloud cumple esto). Si solicita
 permiso, acéptalo. En móvil se solicita la cámara trasera (`facingMode: environment`).
@@ -81,32 +81,50 @@ ni claves.
 
 ### Datos oficiales abiertos reales (gratuitos y conservados en el repo)
 
-`data/vehiculos_oficiales.csv` contiene **115.075 patentes chilenas reales** obtenidas
-de datos abiertos oficiales publicados por municipalidades en
-[datos.gob.cl](https://datos.gob.cl/). El snapshot se guarda dentro del repositorio,
-así que sigue disponible aunque el portal cambie de dirección: es una copia local con
-licencia abierta, sin claves ni pagos.
+`data/vehiculos_oficiales.csv` contiene **461.066 patentes chilenas reales** descubiertas
+automáticamente en el Portal de Datos Abiertos del Estado de Chile
+([datos.gob.cl](https://datos.gob.cl/)): **251 paquetes abiertos municipales** y
+**337 recursos CSV/XLSX/XLS** procesados. El generador (`generar_oficiales.py`) usa la
+API CKAN oficial, **gratuita y sin claves**, y conserva el resultado en el repositorio:
+la copia sigue disponible aunque el portal cambie de dirección. No hay pagos, tokens
+ni servicios de terceros.
 
-| Comuna | Dataset | Licencia | Campos reales incorporados |
-|---|---|---|---|
-| Angol | [Permisos de Circulación 2014](https://datos.gob.cl/dataset/580f58eb-b84a-4b55-94b2-127b926d0b84) | CC BY | patente, tipo de vehículo, marca, modelo, año del permiso |
-| Cochamó | [Permisos de Circulación 2025](https://datos.gob.cl/dataset/9334b99a-c57a-46a9-83b6-aec39250d1d9) | PDDL | patente, tipo de vehículo, año del permiso |
-| Purranque | [Permisos de Circulación a junio 2025](https://datos.gob.cl/dataset/a1190ee4-22cd-4ef9-a231-64c1806c918f) | CC0 | patente, año del permiso, vencimiento |
-| Pudahuel (Gran Santiago) | [Permisos de Circulación 2020–2026](https://datos.gob.cl/dataset/a00ac17a-c264-443a-8c0f-dbcc24c6851c) | CC BY | patente, marca, modelo, año de fabricación, año del permiso, tipo, color, vencimiento |
+**Comunas con patentes en el snapshot (22):** Angol, Arica, Calbuco, Cañete, Cochamó,
+Curacautín, Frutillar, La Serena, Laja, Maule, Perquenco, Peñalolén, Pinto, Pudahuel,
+Puerto Octay, Purranque, Rauco, Río Ibáñez, San Felipe, San Rosendo, Santa Juana y Talca.
+Hay 24 comunas catalogadas: Huechuraba y La Reina publican paquetes, pero no entregaron
+patentes extraíbles.
+
+**Santiago y Las Condes:** en el Gran Santiago solo Pudahuel (99.992 patentes) y
+Peñalolén (3.811) aportan datos. **Las Condes no publica** un dataset abierto de permisos
+de circulación: su portal mantiene la capa `permisos_de_circulacion` con
+`publicado: NO` y sin CSV ni API descargable; su consulta web no es una API abierta y
+documentada. Tampoco existe una API oficial nacional gratuita y sin clave con las
+patentes de todos los vehículos de Chile. Por eso **no hay cobertura total de Santiago
+ni de todas las regiones**: solo están las comunas que publicaron datos abiertos.
+
+| Origen | Licencias | Campos reales incorporados |
+|---|---|---|
+| Municipalidades en datos.gob.cl (22 comunas, 251 paquetes) | CC BY, CC0, PDDL, ODC BY, ODbL, GFDL y otras licencias abiertas | patente, marca, modelo, año de fabricación, año del permiso, tipo, color, combustible y vencimiento (según cada fuente) |
+
+Para mantener la app ágil se priorizan los permisos de **2024 en adelante** y se conserva
+la lista estable `data/patentes_base.txt` (115.075 placas del snapshot inicial), sin
+nombres ni RUT. El descubrimiento completo tiene 1.106.995 patentes, pero incluir todas
+haría el archivo inviable para GitHub y para Streamlit Cloud.
 
 Detalle de procedencia, transformación y límites: [`data/FUENTES_OFICIALES.md`](data/FUENTES_OFICIALES.md).
 Para regenerar el snapshot cuando haya nuevas publicaciones: `python generar_oficiales.py`
-(requiere internet; sobrescribe `data/vehiculos_oficiales.csv`).
+(requiere internet y `xlrd`; sobrescribe `data/vehiculos_oficiales.csv` de forma reproducible).
 
 **Qué significa `PERMISO_PAGADO_OFICIAL`:** existe un pago de permiso de circulación
 registrado en esa comuna y año según el dato abierto oficial. **No** significa que el
 vehículo esté inscrito en el Registro Civil, ni revela su dueño, VIN o motor.
 
-**Límites:** cobertura parcial (cuatro comunas, incluida Pudahuel en el Gran Santiago,
-y períodos concretos). Una patente que no
-aparezca no está "sin registrar": solo significa que no está en este snapshot.
-El dueño real, los dueños anteriores y las limitaciones al dominio solo se obtienen
-mediante el Certificado de Anotaciones Vigentes del Registro Civil (de pago).
+**Límites:** cobertura parcial (22 comunas de 24 catalogadas, solo Pudahuel y Peñalolén
+en el Gran Santiago y períodos concretos). Una patente que no aparezca no está
+"sin registrar": solo significa que no está en este snapshot. El dueño real, los dueños
+anteriores y las limitaciones al dominio solo se obtienen mediante el Certificado de
+Anotaciones Vigentes del Registro Civil (de pago).
 
 ### Datos del vehículo
 
@@ -116,8 +134,9 @@ del permiso, número de dueños, color, combustible, VIN, motor, chasis, peso br
 limitaciones al dominio y partes/antecedentes.
 
 Estos datos son **informativos** y solo aparecen si están cargados en la base. Las
-patentes oficiales reales entregan marca, modelo, tipo y año del permiso cuando el
-snapshot lo contiene (Pudahuel también aporta año de fabricación, color y vencimiento); los ejemplos
+patentes oficiales reales entregan marca (383.322), modelo (383.202), tipo (375.724),
+año de fabricación (184.955), color (369.243), combustible (129.842), vencimiento
+(84.436) y año del permiso cuando el snapshot lo contiene; los ejemplos
 sintéticos entregan el resto de campos para probar la interfaz. No hay una API abierta
 que entregue el dueño real de cualquier patente. En Chile, el dueño actual, los dueños
 anteriores y las limitaciones se

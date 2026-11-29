@@ -1,9 +1,10 @@
 """Genera data/vehiculos_oficiales.csv desde datos abiertos oficiales chilenos.
 
-Fuentes: Municipalidad de Angol (CC BY), Cochamó (PDDL), Purranque (CC0) y
-Pudahuel (CC BY, Gran Santiago), publicadas en datos.gob.cl. Solo se conservan
-campos no personales: patente, tipo de vehículo, marca/modelo/año (cuando
-existen) y año/vencimiento del permiso. Nunca se guardan RUT ni datos de pago.
+Descubre automáticamente, vía la API CKAN oficial de datos.gob.cl (gratuita y sin
+claves), todos los datasets abiertos de municipalidades sobre permisos de
+circulación vehicular. Solo conserva campos no personales: patente, marca, modelo,
+año de fabricación, año del permiso, tipo, color, combustible y vencimiento.
+Nunca guarda RUT, nombres, direcciones, pagos, motor, chasis ni VIN.
 """
 
 import io
@@ -13,48 +14,98 @@ import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from time import sleep
-from urllib.request import Request, urlopen, urlretrieve
+from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 import pandas as pd
 
 BASE = Path(__file__).resolve().parent
-TMP = BASE / "_tmp_oficiales"
-TMP.mkdir(exist_ok=True)
+TMP = BASE / "_tmp_oficiales" / "descargas"
+TMP.mkdir(parents=True, exist_ok=True)
 SALIDA = BASE / "data" / "vehiculos_oficiales.csv"
+BASE_PATENTES = BASE / "data" / "patentes_base.txt"
+API = "https://datos.gob.cl/api/3/action"
 
-FUENTES = {
-    "angol": {
-        "url": (
-            "https://datos.gob.cl/dataset/580f58eb-b84a-4b55-94b2-127b926d0b84/"
-            "resource/1072d26e-a04d-441b-8b34-f25fab2743bb/download/"
-            "circulacion-2014.xlsx"
-        ),
-        "licencia": "CC BY",
-        "comuna": "Angol",
-    },
-    "cochamo": {
-        "url": (
-            "https://datos.gob.cl/dataset/9334b99a-c57a-46a9-83b6-aec39250d1d9/"
-            "resource/8fc7da16-1fd8-4539-9736-4a3c55be3a49/download/pc2025.xlsx"
-        ),
-        "licencia": "PDDL",
-        "comuna": "Cochamó",
-    },
-    "purranque": {
-        "url": (
-            "https://datos.gob.cl/dataset/a1190ee4-22cd-4ef9-a231-64c1806c918f/"
-            "resource/64af3aac-21d8-41fd-8d7c-2050ba1c2768/download/"
-            "permisos-de-circulacion-junio-2025.csv"
-        ),
-        "licencia": "CC0",
-        "comuna": "Purranque",
-    },
+CONSULTAS = (
+    "permisos de circulacion",
+    "patentes de circulacion",
+    "circulacion vehicular",
+)
+
+# Datasets de "patentes comerciales", alcohol, etc., no son patentes de vehículos.
+EXCLUIR = re.compile(
+    r"comercial|alcohol|profesional|industrial|minas|aguas|cipam|"
+    r"patente municipal|patentes municipales",
+    re.I,
+)
+
+LICENCIAS = {
+    "cc-by": "CC BY",
+    "cc-zero": "CC0",
+    "odc-pddl": "PDDL",
+    "odc-by": "ODC BY",
+    "odc-odbl": "ODbL",
+    "other-open": "Open Data Commons",
+    "gfdl": "GFDL",
 }
 
-PUDAHUEL_API = (
-    "https://datos.gob.cl/api/3/action/package_show?id="
-    "a00ac17a-c264-443a-8c0f-dbcc24c6851c"
+ALIAS_PLACA = {
+    "placa",
+    "patente",
+    "matricula",
+    "placapatente",
+    "placapatenteunica",
+    "numeropatente",
+    "patentevehiculo",
+    "placavehiculo",
+    "patenteactual",
+    "placavehicular",
+    "patentes",
+    "placas",
+    "ppu",
+    "pat",
+}
+
+ALIAS_ANIO_FAB = (
+    "anovehiculo",
+    "anofabricacion",
+    "anofab",
+    "anofabricacionvehiculo",
 )
+ALIAS_ANIO_PERMISO = (
+    "anopermiso",
+    "aniodelpermiso",
+    "anodelpermiso",
+    "anodelpagopermiso",
+    "anogiro",
+    "anopcv",
+    "periodo",
+    "ano",
+    "fechaemisionpago",
+    "fechaemisionpermiso",
+    "fechapago",
+    "fechaemision",
+)
+ALIAS_TIPO = ("tipovehiculo", "tipodevehiculo", "vehiculo", "grupovehiculo", "clasevehiculo", "tipo")
+ALIAS_VENCIMIENTO = (
+    "fechavencimiento",
+    "fechavencimientodelpago",
+    "fechavigencia",
+)
+
+
+def api(ruta):
+    """Consulta la API CKAN con reintentos."""
+    for intento in range(3):
+        try:
+            solicitud = Request(
+                API + ruta, headers={"User-Agent": "SistemaVehicularIA/1.0"}
+            )
+            return json.load(urlopen(solicitud, timeout=180))["result"]
+        except Exception:
+            if intento == 2:
+                raise
+            sleep(2)
 
 
 def limpiar(valor):
@@ -68,24 +119,57 @@ def limpiar(valor):
     return str(valor).strip()
 
 
+def nombre_columna(valor):
+    """Normaliza encabezados con acentos, guiones y codificaciones viejas."""
+    texto = str(valor).lower().replace("¾", "n").replace("½", "o")
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", texto)
+
+
 def patente(valor):
-    """Normaliza una patente conservando todos sus dígitos (formato histórico)."""
+    """Mayúsculas y solo alfanuméricos, conservando los dígitos históricos."""
     return re.sub(r"[^A-Z0-9]", "", limpiar(valor).upper())
 
 
-def patente_pudahuel(valor):
-    """Quita solo el dígito verificador `CTKC54-1` de los informes de Pudahuel."""
+def normalizar_placa(valor, quitar_dv=False):
+    """Normaliza la placa; solo Pudahuel quita su dígito verificador `CTKC54-1`."""
     texto = limpiar(valor).upper()
-    coincidencia = re.fullmatch(r"([A-Z0-9]{6})-(\d)", texto)
-    if coincidencia:
-        texto = coincidencia.group(1)
+    if quitar_dv:
+        coincidencia = re.fullmatch(r"([A-Z0-9]{6})-(\d)", texto)
+        if coincidencia:
+            texto = coincidencia.group(1)
     return patente(texto)
 
 
+def placa_valida(clave):
+    return (
+        5 <= len(clave) <= 7
+        and bool(re.search(r"[A-Z]", clave))
+        and bool(re.search(r"\d", clave))
+        and not re.fullmatch(r"\d{7,8}[A-Z0-9]", clave)
+    )
+
+
 def año(valor):
-    texto = limpiar(valor)
-    encontrado = re.search(r"(20\d{2}|19\d{2})", texto)
+    encontrado = re.search(r"(20\d{2}|19\d{2})", limpiar(valor))
     return encontrado.group(1) if encontrado else ""
+
+
+def resumir_anios(anios):
+    """Comprime años consecutivos: 2020,2021,2022 → 2020-2022."""
+    numeros = sorted(int(a) for a in anios if str(a).isdigit())
+    if not numeros:
+        return ""
+    partes = []
+    inicio = fin = numeros[0]
+    for numero in numeros[1:]:
+        if numero == fin + 1:
+            fin = numero
+        else:
+            partes.append(str(inicio) if inicio == fin else f"{inicio}-{fin}")
+            inicio = fin = numero
+    partes.append(str(inicio) if inicio == fin else f"{inicio}-{fin}")
+    return ",".join(partes)
 
 
 def fecha_iso(valor):
@@ -96,50 +180,139 @@ def fecha_iso(valor):
     return "" if pd.isna(fecha) else fecha.strftime("%Y-%m-%d")
 
 
-def nombre_columna(valor):
-    """Normaliza encabezados con acentos, guiones bajos y codificaciones viejas."""
-    texto = str(valor).lower().replace("¾", "n").replace("½", "o")
-    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]", "", texto)
-
-
-def valor_en(fila, alias, columnas):
-    """Devuelve el primer campo presente entre varios nombres posibles."""
+def valor_en(fila, alias):
+    """Primer campo no vacío entre varios nombres de columna normalizados."""
     for nombre in alias:
-        columna = columnas.get(nombre)
-        if columna is not None:
-            valor = limpiar(fila.get(columna))
-            if valor:
-                return valor
+        valor = limpiar(fila.get(nombre))
+        if valor:
+            return valor
     return ""
 
 
-def descargar_pudahuel(recurso):
-    """Descarga un CSV con reintentos y lo guarda en caché local."""
-    destino = TMP / "pudahuel" / (recurso["id"] + ".csv")
-    destino.parent.mkdir(parents=True, exist_ok=True)
+def extension_recurso(recurso):
+    formato = (recurso.get("format") or "").lower()
+    url = (recurso.get("url") or "").lower()
+    if "csv" in formato or url.endswith(".csv"):
+        return "csv"
+    if "xlsx" in formato or url.endswith(".xlsx"):
+        return "xlsx"
+    if "xls" in formato or url.endswith(".xls"):
+        return "xls"
+    return ""
+
+
+def descargar(recurso, ext):
+    """Descarga con reintentos y caché local."""
+    destino = TMP / (recurso["id"] + "." + ext)
     if destino.exists():
-        return destino.read_text(encoding="latin-1")
+        return destino.read_bytes()
     solicitud = Request(recurso["url"], headers={"User-Agent": "Mozilla/5.0"})
     for intento in range(3):
         try:
-            crudo = urlopen(solicitud, timeout=240).read().decode("latin-1")
-            destino.write_text(crudo, encoding="latin-1")
+            with urlopen(solicitud, timeout=240) as respuesta:
+                crudo = respuesta.read(80 * 1024 * 1024)
+            destino.write_bytes(crudo)
             return crudo
         except Exception:
             if intento == 2:
                 raise
             sleep(2)
-    raise RuntimeError("No se pudo descargar " + recurso["url"])
+    raise RuntimeError("No se pudo descargar " + str(recurso.get("url")))
 
 
-def agregar(grupos, clave, comuna, licencia, **campos):
+def leer_tabla(crudo, ext):
+    """Lee CSV/XLSX con cabeceras en filas intermedias y nombres variables."""
+    if ext == "xls" and crudo[:2] == b"PK":
+        ext = "xlsx"
+    if ext == "csv":
+        texto = ""
+        for codificacion in ("utf-8-sig", "latin-1", "cp1252"):
+            try:
+                texto = crudo.decode(codificacion)
+                break
+            except UnicodeDecodeError:
+                continue
+        separador = max(",;\t|", key=lambda s: texto[:5000].count(s))
+        if texto[:5000].count(separador) == 0:
+            separador = ","
+        tabla = pd.read_csv(
+            io.StringIO(texto),
+            sep=separador,
+            dtype=str,
+            header=None,
+            on_bad_lines="skip",
+        )
+    else:
+        motor = "xlrd" if ext == "xls" else "openpyxl"
+        tabla = pd.read_excel(
+            io.BytesIO(crudo), header=None, dtype=str, engine=motor
+        )
+
+    cabecera = None
+    for i in range(min(40, len(tabla))):
+        celdas = [nombre_columna(x) for x in tabla.iloc[i].to_numpy(dtype=object)]
+        if any(
+            celda in ALIAS_PLACA or "placa" in celda or "patent" in celda or "matricul" in celda
+            for celda in celdas
+        ):
+            cabecera = i
+            break
+    if cabecera is None:
+        return None
+
+    columnas = []
+    vistos = defaultdict(int)
+    for valor in tabla.iloc[cabecera].to_numpy(dtype=object):
+        nombre = nombre_columna(valor) or "sinnombre"
+        vistos[nombre] += 1
+        if vistos[nombre] > 1:
+            nombre = nombre + "_" + str(vistos[nombre])
+        columnas.append(nombre)
+
+    tabla = tabla.iloc[cabecera + 1 :].copy()
+    tabla.columns = columnas
+    tabla = tabla.dropna(axis=1, how="all")
+    tabla = tabla.loc[:, ~tabla.columns.isin(["nan", "sinnombre"])]
+    tabla = tabla.loc[:, ~tabla.columns.str.startswith("unnamed")]
+    return tabla
+
+
+def columna_placa(tabla):
+    for alias in ("placa", "patente", "matricula", "placapatente", "placapatenteunica"):
+        if alias in tabla.columns:
+            return alias
+    mejor = None
+    mejores = 0
+    for columna in tabla.columns:
+        valores = tabla[columna].dropna().astype(str).head(500).tolist()
+        validos = sum(placa_valida(patente(v)) for v in valores)
+        if validos > mejores:
+            mejor, mejores = columna, validos
+    if mejor and mejores >= max(3, len(valores) // 2):
+        return mejor
+    return None
+
+
+def licencia(paquete):
+    clave = (paquete.get("license_id") or "").lower()
+    return LICENCIAS.get(clave, paquete.get("license_title") or clave or "Abierta")
+
+
+def comuna(paquete):
+    titulo = (paquete.get("organization") or {}).get("title", "")
+    return re.sub(r"^Municipalidad de\s+", "", titulo, flags=re.I) or titulo
+
+
+def agregar(grupos, clave, comuna_nombre, licencia_nombre, **campos):
     item = grupos[clave]
     anio_permiso = campos.get("anio_permiso", "")
+    if anio_permiso:
+        item["anios"].add(anio_permiso)
     item["comunas"].add(
-        comuna + (" " + anio_permiso if anio_permiso else "")
+        comuna_nombre + (" " + anio_permiso if anio_permiso else "")
     )
-    item["licencias"].add(licencia)
+    item["comunas_base"].add(comuna_nombre)
+    item["licencias"].add(licencia_nombre)
     if campos.get("vencimiento_permiso"):
         item["vencimientos"].add(campos["vencimiento_permiso"])
     for campo, valor in campos.items():
@@ -147,139 +320,100 @@ def agregar(grupos, clave, comuna, licencia, **campos):
             item["datos"][campo] = valor
 
 
+def descubrir_paquetes():
+    encontrados = {}
+    for consulta in CONSULTAS:
+        resultado = api("/package_search?q=" + quote(consulta) + "&rows=1000")
+        for paquete in resultado.get("results", []):
+            encontrados[paquete["id"]] = paquete
+
+    utiles = []
+    for paquete in encontrados.values():
+        if not paquete.get("isopen"):
+            continue
+        org = (paquete.get("organization") or {}).get("title", "")
+        if not org.lower().startswith("municipalidad"):
+            continue
+        texto = paquete.get("title", "") + " " + paquete.get("notes", "")
+        if not re.search(r"circulaci[oó]n", texto, re.I):
+            continue
+        if EXCLUIR.search(texto):
+            continue
+        utiles.append(paquete)
+    return sorted(utiles, key=lambda p: comuna(p).lower() + p.get("title", "").lower())
+
+
 grupos = defaultdict(
     lambda: {
         "datos": {},
         "comunas": set(),
+        "comunas_base": set(),
         "licencias": set(),
         "vencimientos": set(),
+        "anios": set(),
     }
 )
 
-# Angol 2014: trae marca, modelo y tipo de vehículo.
-ruta = TMP / "circulacion-2014.xlsx"
-urlretrieve(FUENTES["angol"]["url"], ruta)
-datos = pd.read_excel(ruta, dtype=str)
-for fila in datos.to_dict("records"):
-    clave = patente(fila.get(" Placa "))
-    if not clave:
-        continue
-    agregar(
-        grupos,
-        clave,
-        "Angol",
-        "CC BY",
-        anio_permiso=año(fila.get("Año")),
-        tipo_vehiculo=limpiar(fila.get(" Tipo de Vehiculo ")),
-        marca=limpiar(fila.get(" Marca ")),
-        modelo=limpiar(fila.get(" Modelo ")),
-    )
+# Lista estable de patentes del snapshot inicial: hace que el generador sea
+# reproducible y no dependa del CSV que él mismo produce.
+anteriores = set()
+if BASE_PATENTES.exists():
+    anteriores = {
+        linea.strip()
+        for linea in BASE_PATENTES.read_text(encoding="utf-8").splitlines()
+        if linea.strip()
+    }
 
-# Cochamó 2025: tipo de vehículo y año del permiso.
-ruta = TMP / "pc2025.xlsx"
-urlretrieve(FUENTES["cochamo"]["url"], ruta)
-datos = pd.read_excel(ruta, dtype=str)
-for fila in datos.to_dict("records"):
-    clave = patente(fila.get("PATENTE"))
-    if not clave:
-        continue
-    agregar(
-        grupos,
-        clave,
-        "Cochamó",
-        "PDDL",
-        anio_permiso=año(fila.get("AÑO DEL PERMISO")),
-        tipo_vehiculo=limpiar(fila.get("TIPO VEHICULO")),
-    )
+paquetes = descubrir_paquetes()
+recursos_procesados = 0
+comunas_catalogo = set()
 
-# Purranque 2025: año del permiso y fecha de vencimiento.
-ruta = TMP / "permisos-de-circulacion-junio-2025.csv"
-urlretrieve(FUENTES["purranque"]["url"], ruta)
-datos = pd.read_csv(ruta, sep=";", dtype=str, encoding="latin-1")
-for fila in datos.to_dict("records"):
-    clave = patente(fila.get("placa"))
-    if not clave:
-        continue
-    agregar(
-        grupos,
-        clave,
-        "Purranque",
-        "CC0",
-        anio_permiso=año(fila.get("año_permiso")),
-        vencimiento_permiso=fecha_iso(fila.get("FECHA_VENCIMIENTO")),
-    )
-
-# Pudahuel 2020-2026: serie mensual/anual con patente, marca, modelo y año.
-# Los recursos se descubren por API para no depender de URLs fijas.
-paquete = json.load(urlopen(PUDAHUEL_API, timeout=120))["result"]
-recursos = [r for r in paquete["resources"] if r.get("format") == "csv"]
-for recurso in recursos:
-    crudo = descargar_pudahuel(recurso)
-    lineas = crudo.splitlines()
-    cabecera = next(
-        (i for i, linea in enumerate(lineas[:30]) if "placa" in linea.lower()),
-        None,
-    )
-    if cabecera is None:
-        continue
-    separador = (
-        ";" if lineas[cabecera].count(";") > lineas[cabecera].count(",") else ","
-    )
-    tabla = pd.read_csv(
-        io.StringIO(crudo),
-        sep=separador,
-        dtype=str,
-        skiprows=cabecera,
-        encoding="latin-1",
-        on_bad_lines="skip",
-    )
-    columnas = {nombre_columna(c): c for c in tabla.columns if not str(c).startswith("Unnamed")}
-    placa_col = next(
-        (
-            columnas[n]
-            for n in ("placapatenteunica", "placapatente", "placa")
-            if n in columnas
-        ),
-        None,
-    )
-    if placa_col is None:
-        continue
-
-    for fila in tabla.to_dict("records"):
-        clave = patente_pudahuel(fila.get(placa_col))
-        if len(clave) < 6:
+for paquete in paquetes:
+    nombre_comuna = comuna(paquete)
+    comunas_catalogo.add(nombre_comuna)
+    licencia_nombre = licencia(paquete)
+    anio_fallback = año(paquete.get("title", "") + " " + paquete.get("notes", ""))
+    detalle = api("/package_show?id=" + paquete["id"])
+    recursos = [
+        r
+        for r in detalle.get("resources", [])
+        if r.get("url") and extension_recurso(r)
+        and "informe" not in (r.get("name") or "").lower()
+    ]
+    for recurso in recursos:
+        ext = extension_recurso(recurso)
+        try:
+            tabla = leer_tabla(descargar(recurso, ext), ext)
+        except Exception as error:
+            print("omitido", nombre_comuna, recurso.get("name"), type(error).__name__)
             continue
-        agregar(
-            grupos,
-            clave,
-            "Pudahuel",
-            "CC BY",
-            anio=año(
-                valor_en(
-                    fila,
-                    ("anovehiculo", "anodefabricacion", "anofab"),
-                    columnas,
-                )
-            ),
-            anio_permiso=año(
-                valor_en(
-                    fila,
-                    ("aniodelpermiso", "anodelpermiso", "anopcv", "ano"),
-                    columnas,
-                )
-            ),
-            tipo_vehiculo=valor_en(fila, ("tipovehiculo", "tipo"), columnas),
-            marca=valor_en(fila, ("marca",), columnas),
-            modelo=valor_en(fila, ("modelo",), columnas),
-            color=valor_en(fila, ("color",), columnas),
-            vencimiento_permiso=fecha_iso(
-                valor_en(
-                    fila,
-                    ("fechavencimientodelpago", "fechavigencia"),
-                    columnas,
-                )
-            ),
-        )
+        if tabla is None or tabla.empty:
+            continue
+        placa_col = columna_placa(tabla)
+        if placa_col is None:
+            continue
+        recursos_procesados += 1
+        anio_recurso = año(recurso.get("name", "")) or anio_fallback
+        for fila in tabla.to_dict("records"):
+            clave = normalizar_placa(
+                fila.get(placa_col), quitar_dv=(nombre_comuna == "Pudahuel")
+            )
+            if not placa_valida(clave):
+                continue
+            agregar(
+                grupos,
+                clave,
+                nombre_comuna,
+                licencia_nombre,
+                anio=año(valor_en(fila, ALIAS_ANIO_FAB)),
+                anio_permiso=año(valor_en(fila, ALIAS_ANIO_PERMISO)) or anio_recurso,
+                tipo_vehiculo=valor_en(fila, ALIAS_TIPO),
+                marca=valor_en(fila, ("marca",)),
+                modelo=valor_en(fila, ("modelo",)),
+                color=valor_en(fila, ("color",)),
+                combustible=valor_en(fila, ("combustible",)),
+                vencimiento_permiso=fecha_iso(valor_en(fila, ALIAS_VENCIMIENTO)),
+            )
 
 CAMPOS = [
     "patente",
@@ -306,10 +440,20 @@ CAMPOS = [
 ]
 
 filas = []
+descartados = 0
+comunas_con_datos = set()
 for clave in sorted(grupos):
     grupo = grupos[clave]
     datos = grupo["datos"]
-    comunas = ", ".join(sorted(grupo["comunas"]))
+    anios = sorted(a for a in grupo["anios"] if a.isdigit())
+    # Snapshot ágil: se conservan las patentes de la lista base y las vigentes
+    # desde 2024 en adelante. Las más antiguas no justifican millones de filas.
+    if clave not in anteriores and not any(int(a) >= 2024 for a in anios):
+        descartados += 1
+        continue
+    comunas_con_datos.update(grupo["comunas_base"])
+    comunas_txt = ", ".join(sorted(grupo["comunas_base"]))
+    anios_txt = resumir_anios(anios)
     licencias = " + ".join(sorted(grupo["licencias"]))
     vencimientos = sorted(grupo["vencimientos"])
     filas.append(
@@ -320,13 +464,13 @@ for clave in sorted(grupos):
             "marca": datos.get("marca", ""),
             "modelo": datos.get("modelo", ""),
             "anio": datos.get("anio", ""),
-            "anio_permiso": datos.get("anio_permiso", ""),
+            "anio_permiso": anios[-1] if anios else datos.get("anio_permiso", ""),
             "tipo_vehiculo": datos.get("tipo_vehiculo", ""),
             "vencimiento_permiso": vencimientos[-1] if vencimientos else "",
             "dueno_actual": "",
             "numero_duenos": "",
             "color": datos.get("color", ""),
-            "combustible": "",
+            "combustible": datos.get("combustible", ""),
             "vin": "",
             "motor": "",
             "chasis": "",
@@ -334,10 +478,12 @@ for clave in sorted(grupos):
             "limitaciones_dominio": "",
             "partes": "",
             "fuente": "OFICIAL·datos.gob.cl·" + licencias,
+            # Texto breve y repetido: el descargo completo está en la app y
+            # en FUENTES_OFICIALES.md (así el CSV cabe en GitHub y carga rápido).
             "observacion": (
-                "Permiso de circulación pagado: " + comunas + ". "
-                "Dato abierto oficial de cobertura parcial: NO acredita dueño "
-                "ni inscripción nacional. Verificar en el Registro Civil."
+                "Pago: " + comunas_txt
+                + (" (" + anios_txt + ")" if anios_txt else "")
+                + ". Cobertura parcial; no acredita dueño ni registro."
             ),
         }
     )
@@ -345,9 +491,14 @@ for clave in sorted(grupos):
 resultado = pd.DataFrame(filas, columns=CAMPOS)
 resultado.to_csv(SALIDA, index=False, encoding="utf-8-sig")
 
+print("paquetes oficiales:", len(paquetes))
+print("comunas catalogadas:", len(comunas_catalogo))
+print("comunas con patentes:", len(comunas_con_datos), "|", ", ".join(sorted(comunas_con_datos)))
+print("recursos procesados:", recursos_procesados)
+print("patentes de la lista base:", len(anteriores))
+print("patentes antiguas descartadas:", descartados)
 print("filas oficiales:", len(resultado))
 print("con marca:", int((resultado["marca"] != "").sum()))
 print("con modelo:", int((resultado["modelo"] != "").sum()))
 print("con vencimiento:", int((resultado["vencimiento_permiso"] != "").sum()))
-print("recursos Pudahuel:", len(recursos))
 print("archivo:", SALIDA)

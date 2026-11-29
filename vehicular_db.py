@@ -373,7 +373,8 @@ def inicializar_db():
         valor_guardado = guardada["valor"] if guardada else ""
         if huella and huella != valor_guardado:
             oficiales = cargar_registros_oficiales()
-            conn.execute("DELETE FROM vehiculos WHERE fuente = 'OFICIAL'")
+            # La fuente real es "OFICIAL·datos.gob.cl·<licencia>".
+            conn.execute("DELETE FROM vehiculos WHERE fuente LIKE 'OFICIAL%'")
             valores_oficiales = []
             for item in oficiales:
                 valores = _preparar(item, "OFICIAL")

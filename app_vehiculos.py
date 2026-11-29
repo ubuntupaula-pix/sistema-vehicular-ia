@@ -1231,15 +1231,16 @@ st.header("🗄️ Base de datos local")
 st.info(
     "**No existe una API pública gratuita y sin clave con las patentes de "
     "todos los vehículos de Chile ni del mundo**: sería un registro personal "
-    "masivo. Esta base incluye un snapshot de **datos abiertos oficiales "
-    "reales** de municipalidades chilenas (Angol, Cochamó, Purranque y Pudahuel "
-    "en el Gran Santiago, vía datos.gob.cl), además de ejemplos sintéticos y de la información que tú "
-    "importes. La cobertura es parcial y la clasificación es orientativa: "
+    "masivo. Esta base incluye un snapshot de **461.066 patentes reales** de "
+    "22 municipalidades chilenas (vía datos.gob.cl; en el Gran Santiago solo "
+    "Pudahuel y Peñalolén), además de ejemplos sintéticos y de la información "
+    "que tú importes. Las Condes no publica datos abiertos de permisos de "
+    "circulación. La cobertura es parcial y la clasificación es orientativa: "
     "confirma siempre en el Registro Civil o Autoseguro."
 )
 st.caption(
-    "Fuentes oficiales incluidas: Angol (CC BY), Cochamó (PDDL), Purranque "
-    "(CC0) y Pudahuel (CC BY, Gran Santiago). Detalle y licencias en "
+    "Fuentes: datos abiertos municipales en datos.gob.cl (CC BY, CC0, PDDL, "
+    "ODC BY, ODbL, GFDL y otras licencias abiertas). Detalle y licencias en "
     "`data/FUENTES_OFICIALES.md`."
 )
 st.caption(
