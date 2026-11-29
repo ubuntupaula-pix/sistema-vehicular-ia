@@ -1,7 +1,7 @@
-streamlit>=1.40.0
+streamlit>=1.57.0
 ultralytics>=8.3.0
 opencv-python-headless>=4.10.0
-easyocr>=1.7.2
+rapidocr-onnxruntime>=1.4.0
 pandas>=2.2.0
 numpy>=1.26.0
 Pillow>=10.0.0

@@ -1,11 +1,11 @@
 
+import base64
 import itertools
 import json
 import re
 from pathlib import Path
 
 import cv2
-import easyocr  # type: ignore
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -41,14 +41,8 @@ MODELO_PATENTES = MODELS_DIR / "license_plate_detector.pt"
 
 CLASES_VEHICULO = {"car", "motorcycle", "bus", "truck", "train"}
 
-# EasyOCR solo descarga los modelos del alfabeto que se elige.
-IDIOMAS_OCR = {
-    "Latino (por defecto)": ("en",),
-    "Latino + español": ("en", "es"),
-    "Cirílico (Rusia, Ucrania, etc.)": ("en", "ru"),
-    "Asiático (chino, japonés, coreano)": ("en", "ch_sim", "ja", "ko"),
-    "Árabe": ("en", "ar"),
-}
+# RapidOCR trae sus modelos dentro del paquete: no hay descargas en runtime.
+IDIOMAS_OCR = {"Latino (integrado)": ("en",)}
 
 # Se prueban en orden: los formatos específicos antes que los genéricos.
 FORMATOS_PLACA = [
@@ -131,9 +125,224 @@ def cargar_modelos():
     return modelo_vehiculos, modelo_patentes
 
 
+class LectorOCR:
+    """Adaptador de RapidOCR con la interfaz que usa la app.
+
+    Los modelos ONNX vienen incluidos en el paquete instalado, así que la
+    lectura funciona sin descargas, sin claves y sin depender de un servicio
+    externo: es gratuita y reproducible mientras exista el repositorio.
+    """
+
+    def __init__(self):
+        from rapidocr_onnxruntime import RapidOCR  # import local y explícito
+
+        self._motor = RapidOCR()
+
+    def readtext(self, imagen, **opciones):
+        # RapidOCR espera BGR (cv2); el preproceso de la app entrega RGB.
+        entrada = (
+            cv2.cvtColor(imagen, cv2.COLOR_RGB2BGR)
+            if imagen.ndim == 3 and imagen.shape[2] == 3
+            else imagen
+        )
+        try:
+            resultados, _ = self._motor(entrada)
+        except Exception:
+            return []
+
+        if not resultados:
+            return []
+
+        # Mismo formato que devolvía EasyOCR: (caja, texto, confianza).
+        return [
+            (caja, str(texto), float(confianza))
+            for caja, texto, confianza in resultados
+        ]
+
+
 @st.cache_resource(show_spinner=False)
-def cargar_lector(idiomas: tuple[str, ...]):
-    return easyocr.Reader(list(idiomas), gpu=False)
+def cargar_lector(idiomas: tuple[str, ...] = ("en",)):
+    return LectorOCR()
+
+
+# -----------------------------------------------------
+# Componente CCv2: video en vivo + capturas periódicas
+# -----------------------------------------------------
+
+HTML_CAMARA_LIVE = """
+<div class="lv-root">
+  <div class="lv-title">Cámara en vivo · OCR continuo</div>
+  <video id="lv-video" autoplay playsinline muted></video>
+  <canvas id="lv-canvas" width="640" height="480" hidden></canvas>
+  <div class="lv-buttons">
+    <button id="lv-start" type="button">▶ Iniciar cámara</button>
+    <button id="lv-stop" type="button" disabled>■ Detener</button>
+    <button id="lv-now" type="button" disabled>📸 Leer ahora</button>
+  </div>
+  <div id="lv-status" class="lv-status">Cámara detenida. Pulsa «Iniciar cámara».</div>
+  <div class="lv-grid">
+    <div><span>Última patente</span><strong id="lv-plate">—</strong></div>
+    <div><span>Confianza OCR</span><strong id="lv-conf">—</strong></div>
+    <div><span>Clasificación</span><strong id="lv-class">—</strong></div>
+    <div><span>Cuadros analizados</span><strong id="lv-count">0</strong></div>
+  </div>
+</div>
+"""
+
+CSS_CAMARA_LIVE = """
+.lv-root { font-family: var(--st-font-family, sans-serif); color: var(--st-text-color, inherit); }
+.lv-title { font-weight: 700; margin-bottom: .5rem; }
+#lv-video { width: 100%; max-height: 420px; background: #000; border-radius: .6rem; object-fit: contain; }
+.lv-buttons { display: flex; gap: .5rem; flex-wrap: wrap; margin: .7rem 0; }
+.lv-buttons button { border: 1px solid var(--st-primary-color, #ff4b4b); background: var(--st-primary-color, #ff4b4b); color: #fff; border-radius: .5rem; padding: .45rem .8rem; cursor: pointer; }
+.lv-buttons button:disabled { opacity: .45; cursor: not-allowed; }
+#lv-stop, #lv-now { background: transparent; color: var(--st-text-color, inherit); }
+.lv-status { font-size: .9rem; opacity: .85; margin-bottom: .6rem; }
+.lv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.lv-grid div { background: var(--st-secondary-background-color, rgba(128, 128, 128, .12)); border-radius: .5rem; padding: .55rem; }
+.lv-grid span { display: block; font-size: .78rem; opacity: .75; }
+.lv-grid strong { font-size: 1rem; word-break: break-word; }
+"""
+
+JS_CAMARA_LIVE = """
+const INSTANCIAS_LIVE = new WeakMap()
+
+export default function (component) {
+  const { data, parentElement, setTriggerValue } = component
+  const datos = data || {}
+  const video = parentElement.querySelector('#lv-video')
+  const canvas = parentElement.querySelector('#lv-canvas')
+  const botonStart = parentElement.querySelector('#lv-start')
+  const botonStop = parentElement.querySelector('#lv-stop')
+  const botonNow = parentElement.querySelector('#lv-now')
+  const estado = parentElement.querySelector('#lv-status')
+  const salidaPlaca = parentElement.querySelector('#lv-plate')
+  const salidaConf = parentElement.querySelector('#lv-conf')
+  const salidaClase = parentElement.querySelector('#lv-class')
+  const salidaCount = parentElement.querySelector('#lv-count')
+  if (!video || !canvas || !botonStart || !botonStop || !botonNow || !estado) return
+
+  let local = INSTANCIAS_LIVE.get(parentElement)
+  if (!local) {
+    local = { stream: null, timer: null, pending: false, frameId: 0, pendingAt: 0, intervalo: 0 }
+    INSTANCIAS_LIVE.set(parentElement, local)
+  }
+
+  const intervalo = Math.max(1000, Number(datos.intervalMs || 3000))
+  const ack = Number(datos.ackId || 0)
+  if (local.pending && (ack >= local.frameId || Date.now() - local.pendingAt > 15000)) {
+    local.pending = false
+    local.pendingAt = 0
+  }
+
+  salidaPlaca.textContent = datos.ultimaPatente || '—'
+  salidaConf.textContent = datos.ultimaConfianza
+    ? Math.round(Number(datos.ultimaConfianza) * 100) + '%'
+    : '—'
+  salidaClase.textContent = datos.ultimaClasificacion || '—'
+  salidaCount.textContent = String(datos.cuadros || 0)
+
+  const actualizarBotones = () => {
+    const activa = !!local.stream
+    botonStart.disabled = activa
+    botonStop.disabled = !activa
+    botonNow.disabled = !activa
+  }
+
+  const capturar = () => {
+    // Si el servidor no confirmó un cuadro, liberamos el bloqueo para que
+    // la lectura continua nunca se detenga por un paquete perdido.
+    if (local.pending && Date.now() - local.pendingAt > Math.max(8000, intervalo * 3)) {
+      local.pending = false
+      local.pendingAt = 0
+    }
+    if (!local.stream || local.pending || video.readyState < 2) return
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const imagen = canvas.toDataURL('image/jpeg', 0.72)
+    local.frameId += 1
+    local.pending = true
+    local.pendingAt = Date.now()
+    estado.textContent = 'Analizando cuadro ' + local.frameId + '…'
+    setTriggerValue('frame', { id: local.frameId, imagen: imagen })
+  }
+
+  const iniciarTimer = () => {
+    if (local.timer) clearInterval(local.timer)
+    local.timer = setInterval(capturar, intervalo)
+    local.intervalo = intervalo
+  }
+
+  botonStart.onclick = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      estado.textContent = 'Este navegador no permite usar la cámara.'
+      return
+    }
+    try {
+      estado.textContent = 'Solicitando permiso de cámara…'
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      })
+      local.stream = stream
+      video.srcObject = stream
+      await video.play()
+      actualizarBotones()
+      estado.textContent = 'Cámara activa · lectura cada ' + (intervalo / 1000) + ' s'
+      iniciarTimer()
+    } catch (error) {
+      estado.textContent = 'No se pudo abrir la cámara: ' +
+        (error && error.message ? error.message : String(error))
+    }
+  }
+
+  botonStop.onclick = () => {
+    if (local.timer) { clearInterval(local.timer); local.timer = null }
+    if (local.stream) { local.stream.getTracks().forEach(t => t.stop()); local.stream = null }
+    video.srcObject = null
+    local.pending = false
+    actualizarBotones()
+    estado.textContent = 'Cámara detenida.'
+  }
+
+  botonNow.onclick = capturar
+
+  actualizarBotones()
+  if (local.stream && local.intervalo !== intervalo) iniciarTimer()
+  if (local.stream && !local.pending) {
+    estado.textContent = 'Cámara activa · lectura cada ' + (intervalo / 1000) + ' s'
+  }
+
+  return () => {
+    if (local.timer) clearInterval(local.timer)
+    if (local.stream) local.stream.getTracks().forEach(t => t.stop())
+    local.stream = null
+    local.timer = null
+  }
+}
+"""
+
+COMPONENTE_CAMARA_LIVE = st.components.v2.component(
+    "camara_live_ocr",
+    html=HTML_CAMARA_LIVE,
+    css=CSS_CAMARA_LIVE,
+    js=JS_CAMARA_LIVE,
+)
+
+
+def decodificar_cuadro(imagen_base64):
+    """Convierte el data URL JPEG enviado por el navegador en un frame cv2."""
+    try:
+        datos = base64.b64decode(imagen_base64.split(",", 1)[-1])
+        return cv2.imdecode(
+            np.frombuffer(datos, dtype=np.uint8), cv2.IMREAD_COLOR
+        )
+    except Exception:
+        return None
 
 
 # =====================================================
@@ -675,28 +884,138 @@ def mostrar_registro(registro):
 
 
 # =====================================================
-# 7. INTERFAZ PRINCIPAL
+# 7. LECTURA CONTINUA SOBRE VIDEO EN VIVO
+# =====================================================
+
+
+@st.fragment
+def panel_camara_en_vivo(
+    idiomas, usar_allowlist, confianza, busqueda_intensiva, intervalo
+):
+    """Mantiene la cámara abierta y analiza un cuadro cada pocos segundos."""
+    st.subheader("Lectura continua sobre video en vivo")
+    st.caption(
+        "La cámara se abre en tu navegador (necesita HTTPS). Cada cuadro se "
+        "analiza en la app con los mismos modelos de la foto: detección de "
+        "vehículos, OCR y consulta inmediata a la base oficial local."
+    )
+
+    # El disparo del componente ya está en Session State antes de montarlo:
+    # procesamos el cuadro primero para devolverle el resultado actualizado.
+    cuadro = st.session_state.get("camara_live_ocr", {}).get("frame")
+    if isinstance(cuadro, dict) and cuadro.get("imagen"):
+        frame = decodificar_cuadro(cuadro["imagen"])
+        if frame is None:
+            st.error("No se pudo decodificar el cuadro recibido.")
+        else:
+            with st.spinner("Analizando cuadro en vivo..."):
+                lector = cargar_lector(idiomas)
+                modelo_vehiculos, modelo_patentes = cargar_modelos()
+                vehiculos, patentes = analizar_imagen(
+                    frame, modelo_vehiculos, modelo_patentes, lector,
+                    usar_allowlist, confianza, busqueda_intensiva
+                )
+
+            total = int(st.session_state.get("live_cuadros", 0)) + 1
+            st.session_state["live_cuadros"] = total
+            st.session_state["live_ack_id"] = int(cuadro.get("id", 0))
+
+            if patentes:
+                mejor = max(patentes, key=lambda item: item["confianza_ocr"])
+                patente = mejor["patente"]
+                registro = verificar_vehiculo(patente)
+                clasificacion = clasificar_alerta(registro)[0]
+                st.session_state["live_ultimo"] = {
+                    "patente": patente,
+                    "confianza": float(mejor["confianza_ocr"]),
+                    "clasificacion": clasificacion,
+                }
+                st.session_state.setdefault("live_historial", {})[patente] = {
+                    "cuadro": total,
+                    "clasificacion": clasificacion,
+                }
+            else:
+                st.caption(
+                    "Este cuadro no tiene una patente legible; se conserva "
+                    "la última lectura."
+                )
+
+    ack = int(st.session_state.get("live_ack_id", 0))
+    ultimo = st.session_state.get("live_ultimo")
+    cuadros = int(st.session_state.get("live_cuadros", 0))
+
+    COMPONENTE_CAMARA_LIVE(
+        key="camara_live_ocr",
+        data={
+            "intervalMs": int(intervalo * 1000),
+            "ackId": ack,
+            "ultimaPatente": ultimo["patente"] if ultimo else "",
+            "ultimaConfianza": ultimo["confianza"] if ultimo else 0.0,
+            "ultimaClasificacion": ultimo["clasificacion"] if ultimo else "",
+            "cuadros": cuadros,
+        },
+        on_frame_change=lambda: None,
+    )
+
+    st.caption(f"Cuadros analizados en esta sesión: {cuadros}")
+
+    ultimo = st.session_state.get("live_ultimo")
+    if ultimo:
+        with st.container(border=True):
+            st.markdown(
+                f"### 🚘 Última patente en vivo: `{ultimo['patente']}`"
+            )
+            st.write(f"Confianza OCR: {ultimo['confianza']:.2%}")
+            mostrar_registro(verificar_vehiculo(ultimo["patente"]))
+    else:
+        st.info("Pulsa «Iniciar cámara» para comenzar el OCR continuo.")
+
+    historial = st.session_state.get("live_historial", {})
+    if historial:
+        st.caption(
+            "Patentes vistas en esta sesión: "
+            + ", ".join(f"`{patente}`" for patente in historial)
+        )
+
+    st.caption(
+        "El video se procesa cuadro por cuadro en el servidor; el navegador "
+        "solo envía imágenes JPEG comprimidas. Pulsa «Detener» para liberar "
+        "la cámara."
+    )
+
+
+# =====================================================
+# 8. INTERFAZ PRINCIPAL
 # =====================================================
 
 st.sidebar.header("Configuración")
 
 modo = st.sidebar.radio(
     "Fuente de imagen",
-    ["Cámara web o móvil", "Subir fotografía", "Subir foto de patente"]
+    [
+        "Cámara web o móvil",
+        "Cámara en vivo (OCR continuo)",
+        "Subir fotografía",
+        "Subir foto de patente",
+    ]
 )
 
-opcion_idioma = st.sidebar.selectbox(
-    "Alfabeto de la patente",
-    list(IDIOMAS_OCR),
-    help=(
-        "Los idiomas adicionales descargan sus modelos de OCR la primera vez. "
-        "El alfabeto latino cubre Chile, América, Europa y Oceanía."
+idiomas = IDIOMAS_OCR["Latino (integrado)"]
+usar_allowlist = True
+st.sidebar.caption(
+    "OCR latino integrado: modelos incluidos, sin descargas ni claves."
+)
+
+intervalo_vivo = 3
+if modo == "Cámara en vivo (OCR continuo)":
+    intervalo_vivo = st.sidebar.slider(
+        "Intervalo de OCR en vivo (segundos)",
+        min_value=1, max_value=5, value=3,
+        help=(
+            "Cada cuadro se analiza en el servidor. Si tu móvil o la app "
+            "tardan, aumenta el intervalo para evitar acumular cuadros."
+        )
     )
-)
-idiomas = IDIOMAS_OCR[opcion_idioma]
-usar_allowlist = all(
-    idioma in {"en", "es", "fr", "de", "pt", "it"} for idioma in idiomas
-)
 
 confianza = st.sidebar.slider(
     "Confianza mínima OCR", 0.0, 1.0, 0.50, 0.05
@@ -741,13 +1060,19 @@ elif modo == "Subir foto de patente":
     imagen = st.file_uploader(
         "Subir foto de la patente", type=["jpg", "jpeg", "png"]
     )
-else:
+elif modo == "Subir fotografía":
     imagen = st.file_uploader(
         "Seleccionar fotografía", type=["jpg", "jpeg", "png"]
     )
 
+if modo == "Cámara en vivo (OCR continuo)":
+    panel_camara_en_vivo(
+        idiomas, usar_allowlist, confianza, busqueda_intensiva,
+        intervalo_vivo
+    )
+
 # =====================================================
-# 8. PROCESAMIENTO
+# 9. PROCESAMIENTO DE FOTOS
 # =====================================================
 
 resultado_slot = st.container()
@@ -896,7 +1221,7 @@ if imagen is not None:
         st.exception(error)
 
 # =====================================================
-# 9. BASE DE DATOS LOCAL
+# 10. BASE DE DATOS LOCAL
 # =====================================================
 
 st.divider()

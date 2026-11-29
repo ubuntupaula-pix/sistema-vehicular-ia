@@ -1,16 +1,26 @@
 # Sistema inteligente de control vehicular
 
 Prototipo de visión por computador con Streamlit: detección de vehículos con YOLO11,
-reconocimiento de patentes con EasyOCR y clasificación contra una base de datos local
-SQLite que puedes editar y ampliar. La base incluye un snapshot de **datos abiertos
-oficiales reales** de patentes chilenas (permisos de circulación municipales),
-gratuitos y conservados dentro del repositorio.
+reconocimiento de patentes con RapidOCR (modelos incluidos en el paquete, sin descargas
+en tiempo de ejecución) y clasificación contra una base de datos local SQLite que puedes
+editar y ampliar. La base incluye un snapshot de **datos abiertos oficiales reales** de
+patentes chilenas (permisos de circulación municipales), gratuitos y conservados dentro
+del repositorio.
 
-## Cámara del móvil
+## Cámaras: foto y video en vivo
 
-La app usa `st.camera_input`, que abre la cámara del dispositivo cuando se accede desde
-un teléfono. El navegador solo permite la cámara en HTTPS, por eso la app se sirve desde
-Streamlit Cloud (HTTPS). Si el navegador solicita permiso, acepta el acceso a la cámara.
+- **Cámara web o móvil** usa `st.camera_input`: tomas una foto y la app la analiza.
+- **Cámara en vivo (OCR continuo)** mantiene el video abierto en el navegador con
+  `getUserMedia`, captura un cuadro cada 1–5 segundos (configurable) y ejecuta el mismo
+  pipeline de detección + OCR + consulta oficial en el servidor. Muestra la última
+  patente, su confianza, la clasificación y las patentes vistas en la sesión. Puedes
+  forzar una lectura con **📸 Leer ahora** y liberar la cámara con **■ Detener**.
+- El flujo en vivo usa un componente Streamlit v2 (`st.components.v2.component`) dentro
+  de un `st.fragment`: cada cuadro actualiza solo el panel de cámara, sin recargar la
+  tabla de 15.095 registros ni reiniciar el resto de la app.
+
+El navegador solo permite la cámara en HTTPS (Streamlit Cloud cumple esto). Si solicita
+permiso, acéptalo. En móvil se solicita la cámara trasera (`facingMode: environment`).
 
 ## Lectura de patentes en Chile y el mundo
 
@@ -26,15 +36,15 @@ Streamlit Cloud (HTTPS). Si el navegador solicita permiso, acepta el acceso a la
   de país escritos delante de la placa (por ejemplo `CL AB1234`). La corrección
   prioriza los formatos chilenos: `AB191O` se convierte en `AB1910` en vez de
   quedarse como un formato extranjero aproximado.
-- El alfabeto latino es el predeterminado y cubre Chile, América, Europa y Oceanía.
-  En el sidebar se pueden elegir alfabetos cirílico, chino/japonés/coreano y árabe;
-  los modelos adicionales se descargan la primera vez que se seleccionan.
+- El alfabeto latino integrado cubre Chile, América, Europa y Oceanía. Los modelos
+  vienen dentro de `rapidocr-onnxruntime`, así que no se descarga nada en runtime y no
+  se necesita clave ni conexión externa para leer una patente.
 - La patente leída se clasifica contra la base local SQLite y se muestra con enlaces
   de verificación oficial (Chile: Autoseguro y Registro Civil).
-- Hay tres formas de consultar: tomar foto con la cámara/subir foto del vehículo,
-  subir una **foto de la patente** (solo OCR, sin detector de vehículos), o escribir
-  la patente directamente en **Consulta directa por patente**.
-- En los tres casos se muestran los datos del vehículo disponibles en la base local.
+- Hay cuatro formas de consultar: foto con la cámara/subir foto del vehículo,
+  **video en vivo con OCR continuo**, subir una **foto de la patente** (solo OCR, sin
+  detector de vehículos), o escribir la patente en **Consulta directa por patente**.
+- En todos los casos se muestran los datos disponibles en la base local.
 
 El OCR no es infalible: verifica siempre la lectura y toda coincidencia con fuentes
 oficiales.
