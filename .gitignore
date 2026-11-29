@@ -7,6 +7,9 @@ __pycache__/
 
 .vercel
 
+# Descargas temporales del generador de datos abiertos
+_tmp_oficiales/
+
 # Base SQLite local: se genera en tiempo de ejecución
 data/*.db
 data/*.db-wal

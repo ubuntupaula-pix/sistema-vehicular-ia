@@ -17,7 +17,7 @@ del repositorio.
   forzar una lectura con **📸 Leer ahora** y liberar la cámara con **■ Detener**.
 - El flujo en vivo usa un componente Streamlit v2 (`st.components.v2.component`) dentro
   de un `st.fragment`: cada cuadro actualiza solo el panel de cámara, sin recargar la
-  tabla de 15.095 registros ni reiniciar el resto de la app.
+  tabla de más de 115.000 registros ni reiniciar el resto de la app.
 
 El navegador solo permite la cámara en HTTPS (Streamlit Cloud cumple esto). Si solicita
 permiso, acéptalo. En móvil se solicita la cámara trasera (`facingMode: environment`).
@@ -81,7 +81,7 @@ ni claves.
 
 ### Datos oficiales abiertos reales (gratuitos y conservados en el repo)
 
-`data/vehiculos_oficiales.csv` contiene **15.095 patentes chilenas reales** obtenidas
+`data/vehiculos_oficiales.csv` contiene **115.075 patentes chilenas reales** obtenidas
 de datos abiertos oficiales publicados por municipalidades en
 [datos.gob.cl](https://datos.gob.cl/). El snapshot se guarda dentro del repositorio,
 así que sigue disponible aunque el portal cambie de dirección: es una copia local con
@@ -92,6 +92,7 @@ licencia abierta, sin claves ni pagos.
 | Angol | [Permisos de Circulación 2014](https://datos.gob.cl/dataset/580f58eb-b84a-4b55-94b2-127b926d0b84) | CC BY | patente, tipo de vehículo, marca, modelo, año del permiso |
 | Cochamó | [Permisos de Circulación 2025](https://datos.gob.cl/dataset/9334b99a-c57a-46a9-83b6-aec39250d1d9) | PDDL | patente, tipo de vehículo, año del permiso |
 | Purranque | [Permisos de Circulación a junio 2025](https://datos.gob.cl/dataset/a1190ee4-22cd-4ef9-a231-64c1806c918f) | CC0 | patente, año del permiso, vencimiento |
+| Pudahuel (Gran Santiago) | [Permisos de Circulación 2020–2026](https://datos.gob.cl/dataset/a00ac17a-c264-443a-8c0f-dbcc24c6851c) | CC BY | patente, marca, modelo, año de fabricación, año del permiso, tipo, color, vencimiento |
 
 Detalle de procedencia, transformación y límites: [`data/FUENTES_OFICIALES.md`](data/FUENTES_OFICIALES.md).
 Para regenerar el snapshot cuando haya nuevas publicaciones: `python generar_oficiales.py`
@@ -101,7 +102,8 @@ Para regenerar el snapshot cuando haya nuevas publicaciones: `python generar_ofi
 registrado en esa comuna y año según el dato abierto oficial. **No** significa que el
 vehículo esté inscrito en el Registro Civil, ni revela su dueño, VIN o motor.
 
-**Límites:** cobertura parcial (tres comunas y períodos concretos). Una patente que no
+**Límites:** cobertura parcial (cuatro comunas, incluida Pudahuel en el Gran Santiago,
+y períodos concretos). Una patente que no
 aparezca no está "sin registrar": solo significa que no está en este snapshot.
 El dueño real, los dueños anteriores y las limitaciones al dominio solo se obtienen
 mediante el Certificado de Anotaciones Vigentes del Registro Civil (de pago).
@@ -114,7 +116,8 @@ del permiso, número de dueños, color, combustible, VIN, motor, chasis, peso br
 limitaciones al dominio y partes/antecedentes.
 
 Estos datos son **informativos** y solo aparecen si están cargados en la base. Las
-patentes oficiales reales entregan marca, modelo, tipo y año del permiso; los ejemplos
+patentes oficiales reales entregan marca, modelo, tipo y año del permiso cuando el
+snapshot lo contiene (Pudahuel también aporta año de fabricación, color y vencimiento); los ejemplos
 sintéticos entregan el resto de campos para probar la interfaz. No hay una API abierta
 que entregue el dueño real de cualquier patente. En Chile, el dueño actual, los dueños
 anteriores y las limitaciones se

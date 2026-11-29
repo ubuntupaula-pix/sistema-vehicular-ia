@@ -361,10 +361,12 @@ def inicializar_db():
         ).fetchone()
         if not ya_cargado:
             oficiales = cargar_registros_oficiales()
+            valores_oficiales = []
             for item in oficiales:
                 valores = _preparar(item, "OFICIAL")
                 if valores["patente"]:
-                    conn.execute(_SQL_UPSERT, valores)
+                    valores_oficiales.append(valores)
+            conn.executemany(_SQL_UPSERT, valores_oficiales)
             conn.execute(
                 """
                 INSERT INTO importaciones (nombre, tipo, registros)
@@ -543,6 +545,7 @@ def guardar_ediciones(registros):
     with conexion() as conn:
         conn.execute("DELETE FROM vehiculos")
         vistos = set()
+        valores_editados = []
 
         for item in items:
             if not hasattr(item, "get"):
@@ -552,9 +555,10 @@ def guardar_ediciones(registros):
             if not patente or patente in vistos:
                 continue
             vistos.add(patente)
-            conn.execute(_SQL_UPSERT, valores)
+            valores_editados.append(valores)
             guardados += 1
 
+        conn.executemany(_SQL_UPSERT, valores_editados)
         conn.execute(
             """
             INSERT INTO importaciones (nombre, tipo, registros)

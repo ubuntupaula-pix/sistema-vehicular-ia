@@ -1232,14 +1232,15 @@ st.info(
     "**No existe una API pública gratuita y sin clave con las patentes de "
     "todos los vehículos de Chile ni del mundo**: sería un registro personal "
     "masivo. Esta base incluye un snapshot de **datos abiertos oficiales "
-    "reales** de municipalidades chilenas (Angol, Cochamó y Purranque, vía "
-    "datos.gob.cl), además de ejemplos sintéticos y de la información que tú "
+    "reales** de municipalidades chilenas (Angol, Cochamó, Purranque y Pudahuel "
+    "en el Gran Santiago, vía datos.gob.cl), además de ejemplos sintéticos y de la información que tú "
     "importes. La cobertura es parcial y la clasificación es orientativa: "
     "confirma siempre en el Registro Civil o Autoseguro."
 )
 st.caption(
-    "Fuentes oficiales incluidas: Angol (CC BY), Cochamó (PDDL) y Purranque "
-    "(CC0). Detalle y licencias en `data/FUENTES_OFICIALES.md`."
+    "Fuentes oficiales incluidas: Angol (CC BY), Cochamó (PDDL), Purranque "
+    "(CC0) y Pudahuel (CC BY, Gran Santiago). Detalle y licencias en "
+    "`data/FUENTES_OFICIALES.md`."
 )
 st.caption(
     f"Archivo local: `{RUTA_DB}` · Los cambios se conservan mientras la "
