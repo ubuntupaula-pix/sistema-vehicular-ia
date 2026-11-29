@@ -14,3 +14,4 @@ _tmp_oficiales/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/*.lock

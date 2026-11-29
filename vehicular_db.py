@@ -11,14 +11,35 @@ deben hacerse en el Registro Civil y Autoseguro (ver README).
 import hashlib
 import re
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
 
+try:  # fcntl en Linux/macOS; msvcrt en Windows.
+    import fcntl
+except ImportError:
+    fcntl = None
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
 BASE_DIR = Path(__file__).resolve().parent
 RUTA_DB = BASE_DIR / "data" / "vehiculos.db"
 RUTA_OFICIAL = BASE_DIR / "data" / "vehiculos_oficiales.csv"
+RUTA_BLOQUEO = BASE_DIR / "data" / "vehiculos.lock"
+
+# El re-sembrado de cientos de miles de filas tarda decenas de segundos. Sin
+# estos cerrojos, dos sesiones de Streamlit intentan escribir a la vez y SQLite
+# responde "database is locked" (error visto en Streamlit Cloud).
+_CERROJO_HILO = threading.RLock()
+_CERROJO_PROCESO = None
+_INICIALIZADO = False
+TIEMPO_ESPERA_SQLITE = 180  # segundos
 
 ESTADOS = (
     "PERMISO_PAGADO_OFICIAL",
@@ -216,12 +237,17 @@ REGISTROS_DEMO = [
 
 @contextmanager
 def conexion():
-    """Abre una conexión SQLite segura para cada operación."""
+    """Abre una conexión SQLite con espera larga para escrituras lentas."""
     RUTA_DB.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(RUTA_DB, timeout=10)
+    conn = sqlite3.connect(RUTA_DB, timeout=TIEMPO_ESPERA_SQLITE)
     conn.row_factory = sqlite3.Row
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute(f"PRAGMA busy_timeout={TIEMPO_ESPERA_SQLITE * 1000}")
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.OperationalError:
+            # Si otra sesión tiene el modo en cambio, se continúa sin WAL.
+            pass
         yield conn
         conn.commit()
     except Exception:
@@ -229,6 +255,59 @@ def conexion():
         raise
     finally:
         conn.close()
+
+
+def _abrir_cerrojo():
+    global _CERROJO_PROCESO
+    RUTA_DB.parent.mkdir(parents=True, exist_ok=True)
+    if _CERROJO_PROCESO is None or _CERROJO_PROCESO.closed:
+        _CERROJO_PROCESO = open(RUTA_BLOQUEO, "a+b")
+        if _CERROJO_PROCESO.seek(0, 2) == 0:
+            _CERROJO_PROCESO.write(b"0")
+            _CERROJO_PROCESO.flush()
+    return _CERROJO_PROCESO
+
+
+def _tomar_cerrojo(archivo):
+    if fcntl is not None:
+        fcntl.flock(archivo.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        archivo.seek(0)
+        msvcrt.locking(archivo.fileno(), msvcrt.LK_NBLCK, 1)
+
+
+def _soltar_cerrojo(archivo):
+    if fcntl is not None:
+        fcntl.flock(archivo.fileno(), fcntl.LOCK_UN)
+    else:
+        archivo.seek(0)
+        msvcrt.locking(archivo.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+@contextmanager
+def _bloqueo_inicializacion():
+    """Serializa la siembra entre hilos y entre procesos del servidor."""
+    with _CERROJO_HILO:
+        if fcntl is None and msvcrt is None:
+            yield
+            return
+        archivo = _abrir_cerrojo()
+        limite = time.monotonic() + TIEMPO_ESPERA_SQLITE
+        while True:
+            try:
+                _tomar_cerrojo(archivo)
+                break
+            except OSError:
+                if time.monotonic() >= limite:
+                    raise sqlite3.OperationalError(
+                        "Otra sesión está actualizando la base. "
+                        "Recarga la página en unos segundos."
+                    )
+                time.sleep(0.25)
+        try:
+            yield
+        finally:
+            _soltar_cerrojo(archivo)
 
 
 def normalizar_patente(patente):
@@ -256,6 +335,19 @@ def cargar_registros_oficiales():
 
 def inicializar_db():
     """Crea tablas, migra versiones anteriores y siembra datos oficiales."""
+    global _INICIALIZADO
+    if _INICIALIZADO:
+        return
+    with _bloqueo_inicializacion():
+        # Otra sesión pudo terminar mientras esperábamos el cerrojo.
+        if _INICIALIZADO:
+            return
+        _inicializar_db_bloqueado()
+        _INICIALIZADO = True
+
+
+def _inicializar_db_bloqueado():
+    """Trabajo real de siembra, ejecutado una sola vez por proceso."""
     with conexion() as conn:
         conn.execute(
             """
@@ -349,7 +441,7 @@ def inicializar_db():
             nombres = ", ".join(columnas_demo)
             marcadores = ", ".join(f":{c}" for c in columnas_demo)
             conn.executemany(
-                f"INSERT INTO vehiculos ({nombres}) VALUES ({marcadores})",
+                f"INSERT OR IGNORE INTO vehiculos ({nombres}) VALUES ({marcadores})",
                 REGISTROS_DEMO,
             )
             conn.execute(
