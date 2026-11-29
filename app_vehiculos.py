@@ -35,7 +35,6 @@ from vehicular_db import (
 
 st.set_page_config(
     page_title="Sistema Inteligente Vehicular",
-    page_icon="🚘",
     layout="wide"
 )
 
@@ -153,14 +152,7 @@ REEMPLAZOS_OCR = {
     "2": "Z", "G": "6", "6": "G",
 }
 
-st.title("🚘 Sistema Inteligente de Control Vehicular")
-st.markdown("""
-**Inteligencia Artificial aplicada a seguridad vial**
-
-Detección de vehículos, lectura de patentes chilenas e internacionales
-(foto o cámara del móvil) y clasificación orientativa contra una base local
-SQLite editable con datos abiertos oficiales reales de Chile.
-""")
+st.title("Sistema Inteligente de Control Vehicular")
 
 # =====================================================
 # 2. CARGA DE MODELOS
@@ -234,9 +226,9 @@ HTML_CAMARA_LIVE = """
   <video id="lv-video" autoplay playsinline muted></video>
   <canvas id="lv-canvas" width="640" height="480" hidden></canvas>
   <div class="lv-buttons">
-    <button id="lv-start" type="button">▶ Iniciar cámara</button>
-    <button id="lv-stop" type="button" disabled>■ Detener</button>
-    <button id="lv-now" type="button" disabled>📸 Leer ahora</button>
+    <button id="lv-start" type="button">Iniciar cámara</button>
+    <button id="lv-stop" type="button" disabled>Detener</button>
+    <button id="lv-now" type="button" disabled>Leer ahora</button>
   </div>
   <div id="lv-status" class="lv-status">Cámara detenida. Pulsa «Iniciar cámara».</div>
   <div class="lv-grid">
@@ -830,34 +822,34 @@ def clasificar_alerta(registro):
     estado = registro["estado"]
 
     if estado == "ROBADO":
-        return ["🚨 VEHÍCULO REPORTADO COMO ROBADO EN LA BASE LOCAL"]
+        return ["VEHÍCULO REPORTADO COMO ROBADO EN LA BASE LOCAL"]
 
     if estado == "TAG_IMPAGO":
-        return ["⚠️ TAG IMPAGO SEGÚN LA BASE LOCAL"]
+        return ["TAG IMPAGO SEGÚN LA BASE LOCAL"]
 
     if estado == "NUEVO_SIN_REGISTRO":
         return [
-            "🆕 AUTO NUEVO SIN REGISTRO EN LA BASE LOCAL "
+            "AUTO NUEVO SIN REGISTRO EN LA BASE LOCAL "
             "(verificar inscripción en el Registro Civil)"
         ]
 
     if estado == "REGISTRADO_EXTRANJERO":
         return [
-            "🌎 REGISTRO EXTRANJERO EN LA BASE LOCAL "
+            "REGISTRO EXTRANJERO EN LA BASE LOCAL "
             "(verificar con la autoridad del país)"
         ]
 
     if estado == "REGISTRADO":
-        return ["✅ REGISTRADO EN LA BASE LOCAL (sin alertas cargadas)"]
+        return ["REGISTRADO EN LA BASE LOCAL (sin alertas cargadas)"]
 
     if estado == "PERMISO_PAGADO_OFICIAL":
         return [
-            "✅ PERMISO DE CIRCULACIÓN PAGADO SEGÚN DATO OFICIAL ABIERTO "
+            "PERMISO DE CIRCULACIÓN PAGADO SEGÚN DATO OFICIAL ABIERTO "
             "(cobertura parcial: no acredita dueño ni registro nacional)"
         ]
 
     return [
-        "ℹ️ Sin coincidencia en la base local. NO significa que el vehículo "
+        "Sin coincidencia en la base local. NO significa que el vehículo "
         "esté sin registrar; verifica con fuentes oficiales."
     ]
 
@@ -924,17 +916,6 @@ def mostrar_registro(registro):
         st.caption("No hay datos de detalle cargados para esta patente.")
 
     st.caption(
-        "Dueño, número de dueños y demás datos son informativos: provienen de "
-        "la base local/importada. En Chile, el dato oficial se obtiene con el "
-        "Certificado de Anotaciones Vigentes del Registro Civil (de pago)."
-    )
-    if es_oficial:
-        st.caption(
-            "Los datos abiertos municipales no incluyen dueño, VIN ni "
-            "limitaciones al dominio; solo acreditan un pago de permiso en una "
-            "comuna y año determinados."
-        )
-    st.caption(
         f"Fuente: {registro['fuente'] or 'Sin registro'} · "
         f"Actualizado: {registro['actualizado'] or '—'}"
     )
@@ -953,11 +934,6 @@ def panel_camara_en_vivo(
 ):
     """Mantiene la cámara abierta y analiza un cuadro cada pocos segundos."""
     st.subheader("Lectura continua sobre video en vivo")
-    st.caption(
-        "La cámara se abre en tu navegador (necesita HTTPS). Cada cuadro se "
-        "analiza en la app con los mismos modelos de la foto: detección de "
-        "vehículos, OCR y consulta inmediata a la base oficial local."
-    )
 
     # El disparo del componente ya está en Session State antes de montarlo:
     # procesamos el cuadro primero para devolverle el resultado actualizado.
@@ -1022,25 +998,17 @@ def panel_camara_en_vivo(
     if ultimo:
         with st.container(border=True):
             st.markdown(
-                f"### 🚘 Última patente en vivo: `{ultimo['patente']}`"
+                f"### Última patente en vivo: `{ultimo['patente']}`"
             )
             st.write(f"Confianza OCR: {ultimo['confianza']:.2%}")
             mostrar_registro(verificar_vehiculo(ultimo["patente"]))
-    else:
-        st.info("Pulsa «Iniciar cámara» para comenzar el OCR continuo.")
 
     historial = st.session_state.get("live_historial", {})
     if historial:
         st.caption(
-            "Patentes vistas en esta sesión: "
+            "Patentes vistas: "
             + ", ".join(f"`{patente}`" for patente in historial)
         )
-
-    st.caption(
-        "El video se procesa cuadro por cuadro en el servidor; el navegador "
-        "solo envía imágenes JPEG comprimidas. Pulsa «Detener» para liberar "
-        "la cámara."
-    )
 
 
 # =====================================================
@@ -1088,14 +1056,6 @@ busqueda_intensiva = st.sidebar.toggle(
         "vehículo y, como último recurso, en toda la imagen. Es más lento "
         "pero reconoce más países y fotos de cámara."
     )
-)
-
-st.sidebar.info(
-    "La clasificación usa una base SQLite local con datos abiertos oficiales "
-    "reales (permisos de circulación de municipalidades chilenas), ejemplos "
-    "sintéticos y registros que importes. Si los detectores no encuentran la "
-    "placa, se aplica OCR de respaldo a toda la imagen. No es el registro "
-    "oficial nacional: verifica siempre con las fuentes gubernamentales."
 )
 
 total_registros = contar_registros()
@@ -1215,7 +1175,7 @@ if imagen is not None:
 
                 with st.container(border=True):
                     st.markdown(
-                        f"### 🚘 Vehículo {indice + 1}: "
+                        f"### Vehículo {indice + 1}: "
                         f"`{vehiculo['tipo']}`"
                     )
 
@@ -1256,26 +1216,13 @@ if imagen is not None:
                     else:
                         etiqueta = "Patente sin vehículo asociado"
                     st.markdown(
-                        f"### 🚘 {etiqueta}: `{item['patente']}`"
+                        f"### {etiqueta}: `{item['patente']}`"
                     )
                     st.write(f"Formato: {item['formato']}")
                     st.write(
                         f"Confianza OCR: {item['confianza_ocr']:.2%}"
                     )
-                    if item.get("origen") == "imagen completa":
-                        st.caption(
-                            "Lectura de respaldo: los detectores no "
-                            "encontraron la placa y se aplicó OCR a toda "
-                            "la imagen con un umbral más permisivo."
-                        )
                     mostrar_registro(verificar_vehiculo(item["patente"]))
-
-            st.divider()
-            st.caption(
-                "Sistema experimental de apoyo a la seguridad. El OCR puede "
-                "confundir 0/O, 1/I o 8/B. Toda coincidencia debe "
-                "verificarse con fuentes oficiales y revisión humana."
-            )
 
     except Exception as error:
         st.error(f"Error durante el procesamiento: {error}")
@@ -1287,28 +1234,11 @@ if imagen is not None:
 
 st.divider()
 
-st.header("🗄️ Base de datos local")
+st.header("Base de datos local")
 
-st.info(
-    "**No existe una API pública gratuita y sin clave con las patentes de "
-    "todos los vehículos de Chile ni del mundo**: sería un registro personal "
-    "masivo. Esta base incluye un snapshot de **461.066 patentes reales** de "
-    "22 municipalidades chilenas (vía datos.gob.cl; en el Gran Santiago solo "
-    "Pudahuel y Peñalolén), además de ejemplos sintéticos y de la información "
-    "que tú importes. Las Condes no publica datos abiertos de permisos de "
-    "circulación. La cobertura es parcial y la clasificación es orientativa: "
-    "confirma siempre en el Registro Civil o Autoseguro."
-)
 st.caption(
-    "Fuentes: datos abiertos municipales en datos.gob.cl (CC BY, CC0, PDDL, "
-    "ODC BY, ODbL, GFDL y otras licencias abiertas). Detalle y licencias en "
-    "`data/FUENTES_OFICIALES.md`."
-)
-st.caption(
-    f"Archivo local: `{RUTA_DB}` · Los cambios se conservan mientras la "
-    "instancia de la app siga viva; Streamlit Cloud reinicia el archivo al "
-    "redesplegar. Usa la descarga CSV (filtrada o completa, esta última bajo "
-    "demanda) para conservar tu información."
+    "461.066 patentes de 22 municipalidades; cobertura parcial, no registro "
+    "nacional. En Cloud los cambios son temporales: descarga el CSV."
 )
 
 columnas_metricas = st.columns(3)
@@ -1320,13 +1250,6 @@ for indice, estado in enumerate(ESTADOS):
         )
 
 st.subheader("Registros y edición")
-
-st.caption(
-    "El editor muestra solo una página de resultados para no saturar la "
-    "memoria de Streamlit Cloud. Filtra por patente, estado o fuente para "
-    "encontrar el registro que quieres modificar; también puedes filtrar por "
-    "fuente o comuna. Los cambios se guardan sin borrar las demás patentes."
-)
 
 col_filtro_patente, col_filtro_estado, col_filtro_fuente = st.columns(3)
 with col_filtro_patente:
@@ -1440,7 +1363,7 @@ with col_completa:
             key="descargar_csv_completo",
         )
     else:
-        st.caption("El CSV completo se genera solo cuando lo solicitas.")
+        pass
 
 st.subheader("Importar datos autorizados")
 
@@ -1508,12 +1431,3 @@ with st.expander("Historial de cargas"):
         width="stretch",
         hide_index=True,
     )
-
-st.warning(
-    "La base incluye datos abiertos oficiales reales de cobertura parcial, "
-    "pero no es el registro oficial nacional: los ejemplos sintéticos están "
-    "marcados como SINTÉTICO y una patente ausente no está 'sin registrar'. "
-    "Para Chile consulta encargos por robo en Autoseguro y la situación "
-    "registral en el Registro Civil. Para otros países, consulta la autoridad "
-    "de tránsito local."
-)
