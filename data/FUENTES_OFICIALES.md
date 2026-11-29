@@ -38,6 +38,11 @@ datos), por lo que no aparecen en el CSV.
   `permisos_de_circulacion` (id 77) con `publicado: NO`, `structure: null` y
   `sample_data: null`; no hay CSV, XLS ni API abierta de permisos de circulación.
   La consulta de su sitio web no es una API pública documentada, así que no se usa.
+- **Autoseguro:** la app enlaza a `https://www.autoseguro.gob.cl/` para consultar
+  encargo por robo en Las Condes y todo Chile. Es gratuita y oficial, pero no es un
+  dataset ni una API abierta: el formulario usa reCAPTCHA y token anti-forgery, así
+  que no se extraen ni almacenan datos. Solo entrega encargo por robo, no dueño,
+  permiso de circulación ni historial.
 - No existe una API oficial nacional gratuita y sin clave con todas las patentes de
   Chile; el Registro Civil y Autoseguro no ofrecen ese reemplazo masivo y abierto.
 

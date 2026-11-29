@@ -107,6 +107,11 @@ documentada. Tampoco existe una API oficial nacional gratuita y sin clave con la
 patentes de todos los vehículos de Chile. Por eso **no hay cobertura total de Santiago
 ni de todas las regiones**: solo están las comunas que publicaron datos abiertos.
 
+Para Las Condes (y todo Chile) la app enlaza a [Autoseguro](https://www.autoseguro.gob.cl/),
+la consulta oficial **gratuita** de encargo por robo. No es un dataset ni una API abierta:
+usa formulario con reCAPTCHA y token, por lo que no se extraen ni almacenan datos;
+solo indica si existe encargo por robo, no dueño, permiso ni historial.
+
 | Origen | Licencias | Campos reales incorporados |
 |---|---|---|
 | Municipalidades en datos.gob.cl (22 comunas, 251 paquetes) | CC BY, CC0, PDDL, ODC BY, ODbL, GFDL y otras licencias abiertas | patente, marca, modelo, año de fabricación, año del permiso, tipo, color, combustible y vencimiento (según cada fuente) |

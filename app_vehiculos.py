@@ -849,8 +849,10 @@ def clasificar_alerta(registro):
         ]
 
     return [
-        "Sin coincidencia en la base local. NO significa que el vehículo "
-        "esté sin registrar; verifica con fuentes oficiales."
+        "Sin coincidencia en la base local; no significa 'sin registrar'. "
+        "Verifica en [Registro Civil](https://www.registrocivil.cl/certificados) "
+        "o consulta robo gratis en [Autoseguro](https://www.autoseguro.gob.cl/) "
+        "(válido para Las Condes y todo Chile)."
     ]
 
 
@@ -866,11 +868,17 @@ CAMPOS_INFO = [
 def enlaces_oficiales(registro):
     """Enlaces de verificación manual, sin clave ni API."""
     pais = str(registro.get("pais") or "").upper()
+    patente = str(registro.get("patente") or "").upper()
+    if (
+        pais not in {"CL", "CHL", "CHILE"}
+        and clasificar_formato(patente) in FORMATOS_CHILE
+    ):
+        pais = "CL"
 
     if pais in {"CL", "CHL", "CHILE"}:
         st.link_button(
-            "Consultar encargo por robo (Autoseguro CL)",
-            "https://www.autoseguro.gob.cl/consultas/vehiculos-robados/",
+            "Consultar robo en Autoseguro (gratis, todo Chile)",
+            "https://www.autoseguro.gob.cl/",
         )
         st.link_button(
             "Certificados en línea (Registro Civil CL)",
@@ -1238,7 +1246,9 @@ st.header("Base de datos local")
 
 st.caption(
     "461.066 patentes de 22 municipalidades; cobertura parcial, no registro "
-    "nacional. En Cloud los cambios son temporales: descarga el CSV."
+    "nacional. Las Condes: sin permisos publicados; consulta robo gratis en "
+    "[Autoseguro](https://www.autoseguro.gob.cl/). En Cloud los cambios son "
+    "temporales: descarga el CSV."
 )
 
 columnas_metricas = st.columns(3)
